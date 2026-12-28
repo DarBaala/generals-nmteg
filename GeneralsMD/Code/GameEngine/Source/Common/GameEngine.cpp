@@ -183,11 +183,6 @@ static void updateTGAtoDDS();
 //-------------------------------------------------------------------------------------------------
 static void updateWindowTitle()
 {
-	// TheSuperHackers @tweak Now prints product and version information in the Window title.
-
-	DEBUG_ASSERTCRASH(TheVersion != nullptr, ("TheVersion is null"));
-	DEBUG_ASSERTCRASH(TheGameText != nullptr, ("TheGameText is null"));
-
 	UnicodeString title;
 
 	if (rts::ClientInstance::getInstanceId() > 1u)
@@ -197,42 +192,10 @@ static void updateWindowTitle()
 		title.concat(str);
 	}
 
-	UnicodeString productString = TheVersion->getUnicodeProductString();
-
-	if (!productString.isEmpty())
-	{
-		if (!title.isEmpty())
-			title.concat(L" ");
-		title.concat(productString);
-	}
-
-#if RTS_GENERALS
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals");
-#elif RTS_ZEROHOUR
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals Zero Hour");
-#endif
-
-	if (!gameTitle.isEmpty())
-	{
-		UnicodeString gameTitleFinal;
-		UnicodeString gameVersion = TheVersion->getUnicodeVersion();
-
-		if (productString.isEmpty())
-		{
-			gameTitleFinal = gameTitle;
-		}
-		else
-		{
-			UnicodeString gameTitleFormat = TheGameText->FETCH_OR_SUBSTITUTE("Version:GameTitle", L"for %ls");
-			gameTitleFinal.format(gameTitleFormat.str(), gameTitle.str());
-		}
-
-		if (!title.isEmpty())
-			title.concat(L" ");
-		title.concat(gameTitleFinal.str());
+	// TheSuperHackers @tweak DarBaala 28/12/2026 The name of this build, the same in both games and languages. WinMain has it too.
+	if (!title.isEmpty())
 		title.concat(L" ");
-		title.concat(gameVersion.str());
-	}
+	title.concat(L"Generals NMTEG");
 
 	if (!title.isEmpty())
 	{
@@ -471,7 +434,7 @@ void GameEngine::init()
 					L"\u0414\u043B\u044F Zero Hour \u043D\u0443\u0436\u043D\u044B \u0435\u0449\u0451 \u0444\u0430\u0439\u043B\u044B \u043E\u0431\u044B\u0447\u043D\u043E\u0439 \u0438\u0433\u0440\u044B Generals (W3D.big, INI.big, Textures.big), \u0430 \u043E\u043D\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B.\n\n\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 Generals \u0438\u043B\u0438 \u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0435\u0451 \u043F\u0430\u043F\u043A\u0443 \u0440\u044F\u0434\u043E\u043C \u0441 \u043F\u0430\u043F\u043A\u043E\u0439 Zero Hour. \u0412 \u0432\u0435\u0440\u0441\u0438\u0438 \u0438\u0437 Steam \u0443\u0436\u0435 \u0435\u0441\u0442\u044C \u0438 \u0442\u043E \u0438 \u0434\u0440\u0443\u0433\u043E\u0435." : // the same as the English text
 					L"Zero Hour also needs the files of the base game Generals (W3D.big, INI.big, Textures.big), and they were not found.\n\n"
 					L"Install Generals, or put its folder beside the folder of Zero Hour. The Steam version already holds both.",
-					L"NMTEG Zero Hour 64", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+					L"Generals NMTEG", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
 				CrashRecord::finish(0);
 				ExitProcess(0);
 			}

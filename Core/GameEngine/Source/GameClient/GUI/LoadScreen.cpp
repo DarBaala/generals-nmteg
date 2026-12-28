@@ -76,6 +76,8 @@
 #include "GameClient/Keyboard.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/Shell.h"
 #include "GameClient/VideoPlayer.h"
@@ -182,6 +184,7 @@ SinglePlayerLoadScreen::SinglePlayerLoadScreen()
 	m_progressBar = nullptr;
 	m_percent = nullptr;
 	m_videoStream = nullptr;
+	m_ambientLoopHandle = AHSV_Error;
 	m_videoBuffer = nullptr;
 	m_objectiveWin = nullptr;
 	for(Int i = 0; i < MAX_OBJECTIVE_LINES; ++i)
@@ -464,34 +467,6 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 	DEBUG_ASSERTCRASH(m_cameoText, ("Can't initialize the m_cameoText for the single player loadscreen"));
 
 */
-	m_ambientLoop.setEventName("LoadScreenAmbient");
-	// create the new stream
-	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
-	if ( m_videoStream == nullptr )
-	{
-		m_percent->winHide(TRUE);
-		return;
-	}
-
-	// Create the new buffer
-	m_videoBuffer = TheDisplay->createVideoBuffer();
-	if (	m_videoBuffer == nullptr ||
-				!m_videoBuffer->allocate(	m_videoStream->width(),
-													m_videoStream->height())
-		)
-	{
-		delete m_videoBuffer;
-		m_videoBuffer = nullptr;
-
-		if ( m_videoStream )
-		{
-			m_videoStream->close();
-			m_videoStream = nullptr;
-		}
-
-		return;
-	}
-
 	// format the progress bar: USA to blue, GLA to green, China to red
 	// and set the background image
 	AsciiString campaignName = TheCampaignManager->getCurrentCampaign()->m_name;
@@ -530,6 +505,34 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 		}
 	}
 	// else leave the default background screen
+
+	m_ambientLoop.setEventName("LoadScreenAmbient");
+	// create the new stream
+	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
+	if ( m_videoStream == nullptr )
+	{
+		m_percent->winHide(TRUE);
+		return;
+	}
+
+	// Create the new buffer
+	m_videoBuffer = TheDisplay->createVideoBuffer();
+	if (	m_videoBuffer == nullptr ||
+				!m_videoBuffer->allocate(	m_videoStream->width(),
+													m_videoStream->height())
+		)
+	{
+		delete m_videoBuffer;
+		m_videoBuffer = nullptr;
+
+		if ( m_videoStream )
+		{
+			m_videoStream->close();
+			m_videoStream = nullptr;
+		}
+
+		return;
+	}
 
 
 	if(TheGameLODManager && TheGameLODManager->didMemPass())
@@ -713,6 +716,7 @@ ChallengeLoadScreen::ChallengeLoadScreen()
 	m_overlayVsBackdrop = nullptr;
 	m_overlayVs = nullptr;
 	m_wndVideoManager = nullptr;
+	m_ambientLoopHandle = AHSV_Error;
 }
 
 ChallengeLoadScreen::~ChallengeLoadScreen()
@@ -922,6 +926,14 @@ void ChallengeLoadScreen::activatePiecesMinSpec(const GeneralPersona *generalPla
 }
 
 
+// The "VS" between the two generals, in the place of its film.
+static void paintVersus( GameWindow *window, const MenuStyle::Page &page )
+{
+	Real x, y, width, height;
+	page.getPlace( window, x, y, width, height );
+	page.text( L"VS", x, y, width, height, 84.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER );
+}
+
 void ChallengeLoadScreen::init( GameInfo *game )
 {
 	const Campaign *campaign = TheCampaignManager->getCurrentCampaign();
@@ -951,19 +963,21 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
 
 	// Create the new buffer
-	m_videoBuffer = TheDisplay->createVideoBuffer();
-	if (m_videoBuffer == nullptr || !m_videoBuffer->allocate(	m_videoStream->width(), m_videoStream->height() ))
+	// TheSuperHackers @bugfix The film does not open when its file or the film library is missing.
+	// The generals are then shown without it, instead of a crash on the missing stream.
+	if (m_videoStream != nullptr)
 	{
-		delete m_videoBuffer;
-		m_videoBuffer = nullptr;
-
-		if ( m_videoStream )
+		m_videoBuffer = TheDisplay->createVideoBuffer();
+		if (m_videoBuffer == nullptr || !m_videoBuffer->allocate(	m_videoStream->width(), m_videoStream->height() ))
 		{
+			delete m_videoBuffer;
+			m_videoBuffer = nullptr;
+
 			m_videoStream->close();
 			m_videoStream = nullptr;
-		}
 
-		return;
+			return;
+		}
 	}
 
 	// init overlays
@@ -1043,7 +1057,7 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	m_wndVideoManager = NEW WindowVideoManager;
 	m_wndVideoManager->init();
 
-	if(TheGameLODManager && TheGameLODManager->didMemPass())
+	if(m_videoStream != nullptr && TheGameLODManager && TheGameLODManager->didMemPass())
 	{
 		// TheSuperHackers @bugfix Originally this movie render loop stopped rendering when the game window was inactive.
 		// This either skipped the movie or caused decompression artifacts. Now the video just keeps playing until it done.
@@ -1096,21 +1110,28 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	else
 	{
 		// if we're min speced
-		m_videoStream->frameGoto(m_videoStream->frameCount()); // zero based
-		while(!m_videoStream->isFrameReady())
+		if (m_videoStream != nullptr)
 		{
-			if (GameClient::isMovieAbortRequested())
+			m_videoStream->frameGoto(m_videoStream->frameCount()); // zero based
+			while(!m_videoStream->isFrameReady())
 			{
-				return;
+				if (GameClient::isMovieAbortRequested())
+				{
+					return;
+				}
+				Sleep(1);
 			}
-			Sleep(1);
+			m_videoStream->frameDecompress();
+			m_videoStream->frameRender(m_videoBuffer);
 		}
-		m_videoStream->frameDecompress();
-		m_videoStream->frameRender(m_videoBuffer);
 		if(m_videoBuffer)
 			m_loadScreen->winGetInstanceData()->setVideoBuffer(m_videoBuffer);
 
 		activatePiecesMinSpec(generalPlayer, generalOpponent);
+
+		// Contra has its own picture here and switches the pieces of this one off.
+		if (m_videoStream == nullptr && MenuStyle::isActive() && m_overlayVs->winGetEnabled())
+			MenuStyle::dress( m_overlayVs, MenuStyle::PAGE ).paint = paintVersus;
 
 		Int delay = mission->m_voiceLength * 1000;
 		Int begin = timeGetTime();
@@ -1171,6 +1192,28 @@ void ChallengeLoadScreen::setProgressRange( Int min, Int max )
 
 // ShellGameLoadScreen Class //////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The picture of the start stays, with the progress of the load on it.
+static Image *s_startPicture = nullptr;
+static Int s_startPercent = 0;
+
+static void paintMenuLoad(GameWindow *, const MenuStyle::Page &page)
+{
+	if (s_startPicture != nullptr)
+		TheDisplay->drawImage(s_startPicture, 0, 0, TheDisplay->getWidth(), TheDisplay->getHeight());
+	else
+		page.fill(0.0f, 0.0f, page.width(), page.height(), MenuStyle::SHADE);
+
+	const Real x = 96.0f;
+	const Real y = page.height() * 500.0f / 1080.0f;
+	const Real width = 420.0f;
+	page.text(UnicodeString(MenuText::get(MenuText::START_MENU)), x, y, width, 44.0f, 34.0f, MenuStyle::LIGHT, MenuStyle::TEXT);
+	UnicodeString percent;
+	percent.format(MenuText::isRussian() ? L"%d\u00A0%%" : L"%d%%", s_startPercent);
+	page.text(percent, x, y + 2.0f, width, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT, MenuStyle::RIGHT);
+	page.fill(x, y + 60.0f, width, 6.0f, (Color)0x2EFFFFFF);
+	page.fill(x, y + 60.0f, width * (Real)s_startPercent / 100.0f, 6.0f, MenuStyle::ACCENT);
+}
+
 ShellGameLoadScreen::ShellGameLoadScreen()
 {
 	m_progressBar = nullptr;
@@ -1178,6 +1221,9 @@ ShellGameLoadScreen::ShellGameLoadScreen()
 
 ShellGameLoadScreen::~ShellGameLoadScreen()
 {
+	if (s_startPicture != nullptr)
+		TheDisplay->freeMaskImage(s_startPicture);
+	s_startPicture = nullptr;
 }
 
 void ShellGameLoadScreen::init( GameInfo *game )
@@ -1208,6 +1254,15 @@ void ShellGameLoadScreen::init( GameInfo *game )
 		firstLoad = FALSE;
 	}
 	m_progressBar->winHide(FALSE);
+
+	if (MenuStyle::isActive())
+	{
+		s_startPicture = TheDisplay->createStartPicture(FALSE);
+		s_startPercent = 0;
+		MenuStyle::hideAll(m_loadScreen);
+		MenuStyle::Page::placeFullScreen(m_loadScreen);
+		MenuStyle::dress(m_loadScreen, MenuStyle::PAGE).paint = paintMenuLoad;
+	}
 }
 
 void ShellGameLoadScreen::reset()
@@ -1220,6 +1275,7 @@ void ShellGameLoadScreen::update( Int percent )
 {
 	TheMouse->setCursorTooltip(UnicodeString::TheEmptyString);
 	GadgetProgressBarSetProgress(m_progressBar, percent);
+	s_startPercent = clamp(s_startPercent, percent, 100);
 
 	// Do this last!
 	LoadScreen::update( percent );

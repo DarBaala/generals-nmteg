@@ -21,10 +21,14 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "3.0.0"
+  #define PatchVersion "3.1.0"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "C:\zh64\textures\pack_300\!ZH_HD_Textures.big"
+#endif
+#ifndef StartScreen
+  ; big picture of the start screen, made from the splash of the game, so it is not in git
+  #define StartScreen "C:\zh64\ui\startart\StartScreen_ZeroHour.jpg"
 #endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
@@ -70,11 +74,11 @@
 
 [Setup]
 AppId={{9E3F6A21-5B7C-4D2E-8F14-3A6C0B9D7E52}
-AppName=NMTEG Zero Hour 64
+AppName=Generals NMTEG
 AppVersion={#PatchVersion}
 AppPublisher=NMTEG
-AppPublisherURL=https://t.me/nmteg
-AppSupportURL=https://t.me/nmteg
+AppPublisherURL=https://t.me/generals_nmteg
+AppSupportURL=https://t.me/generals_nmteg
 AppComments={cm:Comments}
 DefaultDirName={code:GetGameDir}
 AppendDefaultDirName=no
@@ -89,7 +93,8 @@ UninstallFilesDir={app}\{#DataDir}
 UninstallDisplayIcon={app}\{#GameSub}\{#ExeName}
 ; tests (/TestMode=1) leave no entry in the list of programs
 CreateUninstallRegKey=not TestMode
-UninstallDisplayName=NMTEG Zero Hour 64
+UninstallDisplayName=Generals NMTEG
+SetupIconFile=..\..\GeneralsMD\Code\Main\Generals.ico
 OutputDir=out
 OutputBaseFilename={#OutName}
 Compression=lzma2/max
@@ -111,8 +116,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "INFO_EN.txt"
 [CustomMessages]
 ru.Comments=Неофициальная 64-битная версия Zero Hour. Не связана с Electronic Arts.
 en.Comments=Unofficial 64-bit version of Zero Hour. Not affiliated with Electronic Arts.
-ru.Shortcut=Zero Hour 64 (NMTEG)
-en.Shortcut=Zero Hour 64 (NMTEG)
+ru.Shortcut=Generals NMTEG
+en.Shortcut=Generals NMTEG
 ru.Wasd=Двигать камеру клавишами W, A, S, D (стрелки тоже работают; приказы на этих буквах - с Alt, например «стоп» = Alt+S)
 en.Wasd=Move the camera with W, A, S, D (the arrow keys work too; orders on these letters need Alt, for example stop = Alt+S)
 ru.WasdGroup=Управление:
@@ -143,8 +148,8 @@ ru.NoWrite=Нет прав на запись в папку игры. Запус�
 en.NoWrite=No permission to write into the game folder. Run the setup as administrator.
 ru.BackupFail=Не удалось сохранить копию файла %1. Установка остановлена, игра не изменена.
 en.BackupFail=Could not save a copy of %1. Setup stopped, the game was not changed.
-ru.NeedFull=Это быстрое обновление, в нём только изменившиеся файлы. Ему нужен файл из прошлой версии, а он отсутствует или отличается: %1%n%nИгра не изменена. Нужен полный установщик NMTEG-ZH64-Setup-{#PatchVersion}.exe, ссылка есть на t.me/nmteg
-en.NeedFull=This is a quick update, it only holds the files that changed. It needs a file of the last version, and that one is missing or different: %1%n%nThe game was not changed. You need the full setup NMTEG-ZH64-Setup-{#PatchVersion}.exe, the link is at t.me/nmteg
+ru.NeedFull=Это быстрое обновление, в нём только изменившиеся файлы. Ему нужен файл из прошлой версии, а он отсутствует или отличается: %1%n%nИгра не изменена. Нужен полный установщик NMTEG-ZH64-Setup-{#PatchVersion}.exe, ссылка есть на t.me/generals_nmteg
+en.NeedFull=This is a quick update, it only holds the files that changed. It needs a file of the last version, and that one is missing or different: %1%n%nThe game was not changed. You need the full setup NMTEG-ZH64-Setup-{#PatchVersion}.exe, the link is at t.me/generals_nmteg
 ru.NeedFullUpdate=Быстрое обновление не подошло: файл игры отсутствует или отличается: %1%n%nИгра не изменена. Сейчас она откроется снова и предложит полное обновление.
 en.NeedFullUpdate=The quick update does not suit this game: a file is missing or different: %1%n%nThe game was not changed. It opens again now and offers the full update.
 ru.Looking=Проверяю файлы игры...%nОбычно это меньше минуты.
@@ -153,8 +158,8 @@ ru.CopyFail=Установка не завершилась. Все заменё�
 en.CopyFail=Setup did not finish. All replaced files were put back, the game is as it was before.
 ru.UndoFail=Установка не завершилась, и файл %1 вернуть не удалось. Его копия лежит в %2.
 en.UndoFail=Setup did not finish, and the file %1 could not be put back. Its copy is in %2.
-ru.SteamOnce=Один раз запустите игру через Steam (кнопка «Играть»), чтобы Steam закончил её настройку. Потом запускайте ярлыком «Zero Hour 64 (NMTEG)».
-en.SteamOnce=Start the game once through Steam (the "Play" button) so that Steam finishes its set-up. Then use the "Zero Hour 64 (NMTEG)" shortcut.
+ru.SteamOnce=Один раз запустите игру через Steam (кнопка «Играть»), чтобы Steam закончил её настройку. Потом запускайте ярлыком «Generals NMTEG».
+en.SteamOnce=Start the game once through Steam (the "Play" button) so that Steam finishes its set-up. Then use the "Generals NMTEG" shortcut.
 ru.NeedGenerals=Для Zero Hour нужна ещё и обычная игра Generals, а её файлы (W3D.big) не найдены. Без них игра не запустится.%n%nУстановите Generals или положите её папку рядом с папкой Zero Hour. В версии из Steam уже есть и то и другое.%n%nВсё равно продолжить установку?
 en.NeedGenerals=Zero Hour also needs the base game Generals, and its files (W3D.big) were not found. The game will not start without them.%n%nInstall Generals, or put its folder beside the folder of Zero Hour. The Steam version already holds both.%n%nInstall anyway?
 ru.OldTitle=Старая версия
@@ -187,6 +192,8 @@ Source: "{#CrtDir}\vcruntime140_1.dll"; DestDir: "{app}\{#GameSub}"; Flags: igno
 #if !IsNeeded(TexturesName)
 Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "{#TexturesName}"; Flags: ignoreversion overwritereadonly uninsremovereadonly
 #endif
+; picture of the start screen; the one of Contra lies in its folder
+Source: "{#StartScreen}"; DestDir: "{app}"; DestName: "StartScreen_ZeroHour.jpg"; Flags: ignoreversion
 ; crash reporter (the ini holds the report address; nothing is sent without the player's press)
 Source: "{#ReporterDir}\NMTEGReport.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#ReporterDir}\NMTEGReport.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
@@ -234,8 +241,15 @@ Source: "{#RussianDir}\00RussianZH.big"; DestDir: "{app}"; Check: Missing('00Rus
 Source: "{#RussianBik}"; DestName: "Russian_VS_small.bik"; DestDir: "{app}\Data\Movies"; Check: Missing('Data\Movies\Russian_VS_small.bik')
 #endif
 
+[InstallDelete]
+; the shortcuts had another name before 3.1.0
+Type: files; Name: "{code:DesktopDir}\Zero Hour 64 (NMTEG).lnk"
+Type: files; Name: "{code:ProgramsDir}\Zero Hour 64 (NMTEG).lnk"
+
 [UninstallDelete]
 ; what a setup ended by force left and no later setup removed
+Type: files; Name: "{app}\is-*.tmp"
+Type: files; Name: "{app}\Data\Movies\is-*.tmp"
 Type: files; Name: "{app}\{#GameSub}\is-*.tmp"
 Type: files; Name: "{app}\{#GameSub}\Contra\is-*.tmp"
 Type: filesandordirs; Name: "{app}\{#DataDir}\backup\run"
@@ -402,7 +416,7 @@ begin
   if TestMode or (Pos('/verysilent', Lowercase(GetCmdTail)) > 0) then
     exit;
   Result := CreateCustomForm(ScaleX(380), ScaleY(70), False, False);
-  Result.Caption := 'NMTEG Zero Hour 64';
+  Result.Caption := 'Generals NMTEG';
   Result.Position := poScreenCenter;
   Text := TNewStaticText.Create(Result);
   Text.Parent := Result;
@@ -1294,6 +1308,8 @@ end;
 { A setup that was ended by force (power cut, Task Manager) leaves its unfinished copies is-*.tmp, of Contra up to 900 MB. }
 procedure RemoveUnfinished;
 begin
+  DelTree(GameRoot + 'is-*.tmp', False, True, False);
+  DelTree(GameRoot + 'Data\Movies\is-*.tmp', False, True, False);
   DelTree(GameRoot + '{#GameSub}\is-*.tmp', False, True, False);
   DelTree(GameRoot + '{#GameSub}\Contra\is-*.tmp', False, True, False);
 end;

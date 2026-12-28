@@ -190,6 +190,8 @@ void Pathfinder::reset()
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	m_ranOutOfCellInfos = false;
 	m_isRoughSearchComplete = false;
+	m_searchCellLimit = 0;
+	m_stoppedAtCellLimit = false;
 #endif
 
 	m_moveAlliesDepth = 0;
@@ -1389,10 +1391,12 @@ void Pathfinder::startMovementMemo()
 	if (!s_movementMemoAllowed)
 		return;
 	const size_t cells = (size_t)(m_extent.hi.x - m_extent.lo.x + 1) * (size_t)(m_extent.hi.y - m_extent.lo.y + 1);
-	if (m_movementMemo.size() != cells || m_movementMemoEpoch == 0xFFFFFFFFu)
+	if (m_movementMemo.size() != cells || m_movementMemoEpoch >= 0x3FFFFFFFu)
 	{
 		MovementMemo empty = {};
 		m_movementMemo.assign(cells, empty);
+		LineMemo emptyLine = {};
+		m_lineMemo.assign(cells, emptyLine);
 		m_movementMemoEpoch = 0;
 	}
 	++m_movementMemoEpoch;
@@ -2346,6 +2350,7 @@ struct ExamineCellsStruct
 	Int									radius;
 	const Object				*obj;
 	PathfindCell				*goalCell;
+	UnsignedInt					lineMemoState;	///< out: LineMemo::State of the cell examined last, or 0
 };
 
 /*static*/ Int Pathfinder::examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
@@ -2353,6 +2358,7 @@ struct ExamineCellsStruct
 	ExamineCellsStruct* d = (ExamineCellsStruct*)userData;
 	if (d->thePathfinder->m_isTunneling) return 1; // abort.
 	if (from && to) {
+			d->lineMemoState = LineMemo::BLOCKED;	// all checks up to the costs give the same answer until the end of the search
 			if (!d->thePathfinder->validMovementPosition( d->isCrusher, d->theLoco->getValidSurfaces(), to, from )) {
 				return 1;
 			}
@@ -2399,10 +2405,12 @@ struct ExamineCellsStruct
 			newCellCoord.x = to_x;
 			newCellCoord.y = to_y;
 
+			d->lineMemoState = 0;
 			if (!to->allocateInfo(newCellCoord)) {
 				// Out of cells for pathing...
  				return 1;
 			}
+			d->lineMemoState = LineMemo::ON_LIST;	// already, or below
 			to->setBlockedByAlly(false);
 			Int costRemaining = 0;
 			costRemaining = to->costToGoal( d->goalCell );
@@ -2418,6 +2426,8 @@ struct ExamineCellsStruct
 			}
 
 			to->setCostSoFar(newCostSoFar);
+			// A line that starts on a bridge also changes cells on the ground.
+			d->thePathfinder->updateLineMemo(to, to_x, to_y);
 			// keep track of path we're building - point back to cell we moved here from
 			to->setParentCell(from) ;
 			to->setTotalCost(to->getCostSoFar() + costRemaining) ;
@@ -2437,6 +2447,102 @@ struct ExamineCellsStruct
 	return 0;	// keep going
 }
 
+
+void Pathfinder::updateLineMemo(PathfindCell *cell, Int x, Int y)
+{
+	if (m_lineMemo.empty() || cell != &m_map[x][y])
+		return;
+	LineMemo &memo = m_lineMemo[(size_t)(y - m_extent.lo.y) * (size_t)(m_extent.hi.x - m_extent.lo.x + 1) + (size_t)(x - m_extent.lo.x)];
+	if (memo.key == m_movementMemoEpoch * 4 + LineMemo::ON_LIST)
+		memo.costSoFar = cell->getCostSoFar();
+}
+
+void Pathfinder::examineGroundCellsAlongLine(const ICoord2D &start, const ICoord2D &end, ExamineCellsStruct &info)
+{
+	if (m_isTunneling)
+		return;
+
+	// The same steps as in iterateCellsAlongLine.
+	const Int delta_x = abs(end.x - start.x);
+	const Int delta_y = abs(end.y - start.y);
+	const Int xinc = end.x >= start.x ? 1 : -1;
+	const Int yinc = end.y >= start.y ? 1 : -1;
+	const Bool alongX = delta_x >= delta_y;
+	const Int den = alongX ? delta_x : delta_y;
+	const Int numadd = alongX ? delta_y : delta_x;
+	const Int xincSide = alongX ? 0 : xinc;
+	const Int yincSide = alongX ? yinc : 0;
+	const Int xincMain = alongX ? xinc : 0;
+	const Int yincMain = alongX ? 0 : yinc;
+	const Int width = m_extent.hi.x - m_extent.lo.x + 1;
+	const UnsignedInt keyBlocked = m_movementMemoEpoch * 4 + LineMemo::BLOCKED;
+	const UnsignedInt keyOnList = m_movementMemoEpoch * 4 + LineMemo::ON_LIST;
+
+	Int num = den / 2;
+	Int x = start.x;
+	Int y = start.y;
+	UnsignedInt fromCost = m_map[x][y].getCostSoFar();
+	Int curpixel = 0;
+	Bool side = false;	// a step to the side comes before the step ahead
+	for (;;)
+	{
+		const Int fromX = x;
+		const Int fromY = y;
+		if (!side)
+		{
+			num += numadd;
+			if (num >= den)
+			{
+				num -= den;
+				side = true;
+				x += xincSide;
+				y += yincSide;
+			}
+		}
+		else
+		{
+			side = false;
+		}
+		if (!side)
+		{
+			if (++curpixel > den)
+				return;
+			x += xincMain;
+			y += yincMain;
+		}
+
+		// The last step to the side can go past the end, and there off the map.
+		if (x < m_extent.lo.x || x > m_extent.hi.x || y < m_extent.lo.y || y > m_extent.hi.y)
+			return;
+
+		LineMemo &memo = m_lineMemo[(size_t)(y - m_extent.lo.y) * (size_t)width + (size_t)(x - m_extent.lo.x)];
+		if (memo.key == keyOnList)
+		{
+			const UnsignedInt newCostSoFar = fromCost + 0.5f*COST_ORTHOGONAL;	// as in examineCellsCallback
+			if (memo.costSoFar <= newCostSoFar)
+			{
+				fromCost = memo.costSoFar;
+				continue;
+			}
+		}
+		else if (memo.key == keyBlocked)
+		{
+			return;
+		}
+
+		PathfindCell *to = &m_map[x][y];
+		const Int ret = examineCellsCallback(this, &m_map[fromX][fromY], to, x, y, &info);
+		if (info.lineMemoState != 0)
+		{
+			memo.key = m_movementMemoEpoch * 4 + info.lineMemoState;
+			if (info.lineMemoState == LineMemo::ON_LIST)
+				memo.costSoFar = to->getCostSoFar();
+		}
+		if (ret != 0)
+			return;
+		fromCost = to->getCostSoFar();
+	}
+}
 
 Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell, const LocomotorSet& locomotorSet,
 																				 Bool isHuman, Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
@@ -2462,7 +2568,10 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			start.y = parentCell->getYIndex();
 			end.x = goalCell->getXIndex();
 			end.y = goalCell->getYIndex();
-			iterateCellsAlongLine(start, end, parentCell->getLayer(), examineCellsCallback, &info);
+			if (s_movementMemoAllowed && m_movementMemoEpoch != 0 && parentCell == &m_map[start.x][start.y])
+				examineGroundCellsAlongLine(start, end, info);
+			else
+				iterateCellsAlongLine(start, end, parentCell->getLayer(), examineCellsCallback, &info);
 		}
 
 		Int cellCount = 0;
@@ -2703,13 +2812,22 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 		m_zoneManager.setAllPassable();
 	}
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	// TheSuperHackers @performance Without a rough path the whole map is open to the detailed search, and a long way can take
+	// all cell infos, 150 ms per search. So give up early, try the way of the complete hierarchical search below, and only
+	// search everything if that finds nothing.
+	constexpr const Int CELLS_WITHOUT_ROUGH_PATH = 8000;
+	m_searchCellLimit = gotRoughPath ? 0 : CELLS_WITHOUT_ROUGH_PATH;
+#endif
 	Path *pat = internalFindPath(obj, locomotorSet, from, rawTo);
 
 #if !RETAIL_COMPATIBLE_PATHFINDING
+	m_searchCellLimit = 0;
+	const Bool stoppedAtCellLimit = m_stoppedAtCellLimit;
 	// TheSuperHackers @bugfix A long way round, for example to the other side of a canyon, needs more cells than there are cell
 	// infos. The search then ended without a path and the units waited at the edge for the rest of the match. The hierarchical
 	// search does find such a way, if it may leave a block at any of its cells, and the cells along it are few enough.
-	if (pat == nullptr && m_ranOutOfCellInfos && !gotRoughPath) {
+	if (pat == nullptr && (m_ranOutOfCellInfos || stoppedAtCellLimit) && !gotRoughPath) {
 		m_zoneManager.clearPassableFlags();
 		m_isRoughSearchComplete = true;
 		hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
@@ -2719,6 +2837,10 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 			pat = internalFindPath(obj, locomotorSet, from, rawTo);
 		}	else {
 			m_zoneManager.setAllPassable();
+		}
+		if (pat == nullptr && stoppedAtCellLimit) {
+			m_zoneManager.setAllPassable();
+			pat = internalFindPath(obj, locomotorSet, from, rawTo);
 		}
 	}
 #endif
@@ -2745,6 +2867,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 #endif
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	m_ranOutOfCellInfos = false;
+	m_stoppedAtCellLimit = false;
 #endif
 
 	Bool centerInCell = true;
@@ -2949,6 +3072,12 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 
 		cellCount += examineNeighboringCells(parentCell, goalCell, locomotorSet, isHuman, centerInCell, radius, startCellNdx, obj, NO_ATTACK);
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+		if (m_searchCellLimit > 0 && cellCount >= m_searchCellLimit) {
+			m_stoppedAtCellLimit = true;
+			break;
+		}
+#endif
 	}
 
 	// failure - goal cannot be reached
@@ -5996,6 +6125,101 @@ struct LinePassableStruct
 	}
 
 	return 0;	// keep going
+}
+
+//-----------------------------------------------------------------------------
+
+struct BuildingOnPathStruct
+{
+	LocomotorSurfaceTypeMask acceptableSurfaces;
+	ObjectID ignoreID;
+	Bool isCrusher;
+	Coord2D segmentStart;
+	Coord2D segmentDir;
+	Real minAlongDist;	///< Cells before this distance along the segment are behind the unit.
+};
+
+/*static*/ Int Pathfinder::buildingOnPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+{
+	const BuildingOnPathStruct* d = (const BuildingOnPathStruct*)userData;
+
+	if (to->getType() != PathfindCell::CELL_OBSTACLE || to->isObstaclePresent(d->ignoreID))
+		return 0;	// keep going
+
+	if (pathfinder->validMovementPosition(d->isCrusher, d->acceptableSurfaces, to, from))
+		return 0;	// keep going
+
+	const Real dx = (to_x + 0.5f) * PATHFIND_CELL_SIZE_F - d->segmentStart.x;
+	const Real dy = (to_y + 0.5f) * PATHFIND_CELL_SIZE_F - d->segmentStart.y;
+	if (dx * d->segmentDir.x + dy * d->segmentDir.y < d->minAlongDist)
+		return 0;	// already passed
+
+	const Object *obstacle = TheGameLogic->findObjectByID(to->getObstacleID());
+	return obstacle != nullptr && obstacle->isKindOf(KINDOF_STRUCTURE) ? 1 : 0;
+}
+
+/**
+ * Checks whether a building was placed on a path after the path was found.
+ * This walks the same cells that the path search tested, so a building that merely stands close to the path does not count.
+ */
+Bool Pathfinder::isRestOfPathBlockedByBuilding( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Path *path )
+{
+	BuildingOnPathStruct info = {};
+	info.acceptableSurfaces = acceptableSurfaces;
+	info.ignoreID = obj->getAI() ? obj->getAI()->getIgnoredObstacleID() : INVALID_ID;
+	info.isCrusher = obj->getCrusherLevel() > 0;
+
+	// The zero direction makes no cell count as passed.
+	const Coord3D *pos = obj->getPosition();
+	if (obj->getLayer() == LAYER_GROUND && iterateCellsAlongLine(*pos, *pos, LAYER_GROUND, buildingOnPathCallback, &info) != 0)
+		return true;
+
+	// Find the segment that the unit is on.
+	const PathNode *closeNode = nullptr;
+	Real closeDistSqr = 0.0f;
+	Real closeAlongDist = 0.0f;
+	Coord2D dir;
+	Real length;
+	const PathNode *node = path->getFirstNode();
+	while (node != nullptr)
+	{
+		const PathNode *next = node->getNextOptimized(&dir, &length);
+		if (next == nullptr)
+			break;
+
+		const Real toX = pos->x - node->getPosition()->x;
+		const Real toY = pos->y - node->getPosition()->y;
+		const Real alongDist = clamp(0.0f, toX * dir.x + toY * dir.y, length);
+		const Real distSqr = sqr(toX - alongDist * dir.x) + sqr(toY - alongDist * dir.y);
+		if (closeNode == nullptr || distSqr < closeDistSqr)
+		{
+			closeNode = node;
+			closeDistSqr = distSqr;
+			closeAlongDist = alongDist;
+		}
+		node = next;
+	}
+
+	info.minAlongDist = closeAlongDist;
+	for (node = closeNode; node != nullptr; )
+	{
+		const PathNode *next = node->getNextOptimized(&dir, &length);
+		if (next == nullptr)
+			break;
+
+		// Buildings stand on the ground only, not on bridges and walls.
+		if (node->getLayer() == LAYER_GROUND && next->getLayer() == LAYER_GROUND)
+		{
+			info.segmentStart.x = node->getPosition()->x;
+			info.segmentStart.y = node->getPosition()->y;
+			info.segmentDir = dir;
+			if (iterateCellsAlongLine(*node->getPosition(), *next->getPosition(), LAYER_GROUND, buildingOnPathCallback, &info) != 0)
+				return true;
+		}
+		info.minAlongDist = 0.0f;
+		node = next;
+	}
+	return false;
 }
 
 //-----------------------------------------------------------------------------

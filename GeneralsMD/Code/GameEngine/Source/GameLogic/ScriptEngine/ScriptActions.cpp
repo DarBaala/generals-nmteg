@@ -46,6 +46,7 @@
 #include "Common/Team.h"
 #include "Common/Upgrade.h"
 
+#include "GameClient/BattleEnd.h"
 #include "GameClient/Anim2D.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/CommandXlat.h"
@@ -220,6 +221,7 @@ void ScriptActions::doVictory()
 		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/Victorious.wnd");
 		}
+		BattleEnd::dress(m_messageWindow, TRUE);
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(TRUE);
@@ -244,6 +246,7 @@ void ScriptActions::doDefeat()
 		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/Defeat.wnd");
 		}
+		BattleEnd::dress(m_messageWindow, FALSE);
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(FALSE);
@@ -261,7 +264,10 @@ void ScriptActions::doLocalDefeat()
 	if (!m_suppressNewWindows)
 	{
 		if(!TheVictoryConditions->amIObserver())
+		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/LocalDefeat.wnd");
+			BattleEnd::dressBaseLost(m_messageWindow);
+		}
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(FALSE);
@@ -5238,6 +5244,17 @@ void ScriptActions::doSetToppleDirection( const AsciiString& unitName, const Coo
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool hasEquivalentTemplate( const std::vector<const ThingTemplate *> &templates, const ThingTemplate *type )
+{
+	for( size_t i = 0; i < templates.size(); ++i )
+	{
+		if( type->isEquivalentTo( templates[i] ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** doMoveTeamTowardsNearest */
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doMoveUnitTowardsNearest( const AsciiString& unitName, const AsciiString& objectType, AsciiString triggerName)
@@ -5294,11 +5311,17 @@ void ScriptActions::doMoveUnitTowardsNearest( const AsciiString& unitName, const
 			Real closestDist;
 			Real dist;
 
+			// TheSuperHackers @performance A search that finds nothing goes over the whole map. The lists hold many types, and most
+			// of them are nowhere in the area: search only for the types that are there.
+			PartitionFilter *areaFilters[] = { &acceptWithin, &filterMapStatus, nullptr };
+			std::vector<const ThingTemplate *> templatesInArea;
+			ThePartitionManager->getObjectTemplates( areaFilters, templatesInArea );
+
 			for( size_t typeIndex = 0; typeIndex < objectTypes->getListSize(); typeIndex++ )
 			{
 				AsciiString thisTypeName = objectTypes->getNthInList( typeIndex );
 				const ThingTemplate *thisType = TheThingFactory->findTemplate( thisTypeName );
-				if( thisType )
+				if( thisType && hasEquivalentTemplate( templatesInArea, thisType ) )
 				{
 					PartitionFilterThing f2( thisType, true );
 					PartitionFilter *filters[] = {
@@ -5393,11 +5416,17 @@ void ScriptActions::doMoveTeamTowardsNearest( const AsciiString& teamName, const
 		{
 			Real closestDist;
 			Real dist;
+
+			// TheSuperHackers @performance Search only for the types that are in the area (see doMoveUnitTowardsNearest).
+			PartitionFilter *areaFilters[] = { &acceptWithin, &filterMapStatus, nullptr };
+			std::vector<const ThingTemplate *> templatesInArea;
+			ThePartitionManager->getObjectTemplates( areaFilters, templatesInArea );
+
 			for( size_t typeIndex = 0; typeIndex < objectTypes->getListSize(); typeIndex++ )
 			{
 				AsciiString thisTypeName = objectTypes->getNthInList( typeIndex );
 				const ThingTemplate *thisType = TheThingFactory->findTemplate( thisTypeName );
-				if( thisType )
+				if( thisType && hasEquivalentTemplate( templatesInArea, thisType ) )
 				{
 					PartitionFilterThing thingToAccept( thisType, true );
 					PartitionFilter *filters[] = {

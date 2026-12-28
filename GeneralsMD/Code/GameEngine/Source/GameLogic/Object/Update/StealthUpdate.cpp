@@ -610,14 +610,11 @@ UpdateSleepTime StealthUpdate::update()
 	Object *self = getObject();
 	Object *stealthOwner = calcStealthOwner();
 
-	UnsignedInt stealthDelay;
+	// NMTEG @tweak Start from the own delay, so it always has a value even if a rider had no stealth module.
+	// In the original data every object has one (Default/Object.ini), so this changes nothing there.
+	UnsignedInt stealthDelay = getStealthUpdateModuleData()->m_stealthDelay;
 
-	if( self == stealthOwner )
-	{
-		const StealthUpdateModuleData *data = getStealthUpdateModuleData();
-		stealthDelay = data->m_stealthDelay;
-	}
-	else
+	if( self != stealthOwner )
 	{
 		//Extract the rules from the rider's stealthupdate module data instead
 		//of our own, because the rider determines if the container can stealth or not.
@@ -871,15 +868,11 @@ void StealthUpdate::markAsDetected(UnsignedInt numFrames)
 	Object *self = getObject();
 	Object *stealthOwner = calcStealthOwner();
 
-	UnsignedInt stealthDelay, orderIdlesToAttack;
-	if( self == stealthOwner )
-	{
-		const StealthUpdateModuleData *data = getStealthUpdateModuleData();
-		//Use the standard module data information (because we stealth ourself)
-		stealthDelay = data->m_stealthDelay;
-		orderIdlesToAttack = data->m_orderIdleEnemiesToAttackMeUponReveal;
-	}
-	else
+	//Use the standard module data information (because we stealth ourself, or the rider has no stealth of its own)
+	const StealthUpdateModuleData *data = getStealthUpdateModuleData();
+	UnsignedInt stealthDelay = data->m_stealthDelay;
+	UnsignedInt orderIdlesToAttack = data->m_orderIdleEnemiesToAttackMeUponReveal;
+	if( self != stealthOwner )
 	{
 		//Extract the rules from the rider's stealthupdate module data instead
 		//of our own, because the rider determines if the container can stealth or not.

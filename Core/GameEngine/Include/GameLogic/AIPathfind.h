@@ -72,6 +72,7 @@ class PathfindCell;
 
 
 struct TCheckMovementInfo;
+struct ExamineCellsStruct;
 
 /**
  * The pathfinding services interface provides access to the 3 expensive path find calls:
@@ -206,6 +207,9 @@ public:
 
 	Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos,  const Object* victim, const Coord3D& victimPos);	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
 
+	/// True if a building stands on the rest of the path, or where the unit is now, that the unit cannot pass.
+	Bool isRestOfPathBlockedByBuilding( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Path *path );
+
 	Bool isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
 		PathfindLayerEnum layer, const Coord3D& startWorld, const Coord3D& endWorld,
 		Bool blocked, Bool allowPinched );	///< Return true if the straight line between the given points is passable
@@ -283,6 +287,10 @@ protected:
 	/// search, because nothing that it reads (cell flags, units, obstacles) changes while a search runs.
 	Bool checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info);
 	void startMovementMemo();	///< call at the start of every search loop
+	/// TheSuperHackers @performance iterateCellsAlongLine with examineCellsCallback for a line on the ground. Every cell of a search
+	/// walks to the goal, mostly over the same cells: a cell that such a line cannot improve is passed without reading the cell.
+	void examineGroundCellsAlongLine(const ICoord2D &start, const ICoord2D &end, ExamineCellsStruct &info);
+	void updateLineMemo(PathfindCell *cell, Int x, Int y);	///< call when the cost of a cell is changed that is on a list
 	Bool segmentIntersectsTallBuilding(const PathNode *curNode, PathNode *nextNode,
 		ObjectID ignoreBuilding, Coord3D *insertPos1, Coord3D *insertPos2, Coord3D *insertPos3);	///< Return true if the straight line between the given points intersects a tall building.
 	Bool circleClipsTallBuilding(const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo);	///< Return true if the circle at the end of the line between the given points intersects a tall building.
@@ -311,6 +319,7 @@ protected:
 	Int iterateCellsAlongLine(const ICoord2D &start, const ICoord2D &end,
 		PathfindLayerEnum layer, CellAlongLineProc proc, void* userData);
 
+	static Int buildingOnPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int groundPathPassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int lineBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
@@ -376,6 +385,15 @@ private:
 		Bool ok, enemyFixed, allyMoving, allyGoal;
 	};
 	std::vector<MovementMemo> m_movementMemo;	///< one per ground cell of m_extent
+
+	/// What examineCellsCallback has found out about a ground cell in this search.
+	struct LineMemo
+	{
+		enum State { BLOCKED = 1, ON_LIST = 2 };
+		UnsignedInt key;			///< epoch * 4 + State
+		UnsignedInt costSoFar;		///< for ON_LIST: the current cost of the cell, which is on the open or closed list and passable
+	};
+	std::vector<LineMemo> m_lineMemo;	///< same cells as m_movementMemo
 	UnsignedInt m_movementMemoEpoch;
 	Bool m_movementMemoBound;						///< the inputs of this epoch are known
 	const Object *m_movementMemoObj;
@@ -405,6 +423,8 @@ private:
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	Bool					m_ranOutOfCellInfos;				///< True if the last internalFindPath ended early, because no cell info was left.
 	Bool					m_isRoughSearchComplete;		///< True if the hierarchical search may leave a block at any of its cells.
+	Int						m_searchCellLimit;					///< The next internalFindPath gives up after this many cells. 0 is no limit.
+	Bool					m_stoppedAtCellLimit;				///< True if the last internalFindPath gave up at m_searchCellLimit.
 	ObjectID			m_moveAlliesObjects[MOVE_ALLIES_MAX_DEPTH];	///< Object of each active moveAllies call, by depth.
 #endif
 
