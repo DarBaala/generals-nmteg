@@ -665,17 +665,8 @@ void InGameUI::addNamedTimer( const AsciiString& timerName, const UnicodeString&
 {
 	NamedTimerInfo *info = newInstance( NamedTimerInfo );
 	info->m_timerName = timerName;
-	info->color = m_namedTimerNormalColor;
 	info->timerText = text;
-	info->displayString = TheDisplayStringManager->newDisplayString();
-	info->displayString->reset();
-	info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerNormalFont,
-		TheGlobalLanguageData->adjustFontSize(m_namedTimerNormalPointSize), m_namedTimerNormalBold ) );
-	info->displayString->setText( UnicodeString::TheEmptyString );
-	info->timestamp = -1;
 	info->isCountdown = isCountdown;
-
-//	GameFont *font = info->displayString->getFont();
 
 	removeNamedTimer(timerName);
 	m_namedTimers[timerName] = info;
@@ -688,7 +679,6 @@ void InGameUI::removeNamedTimer( const AsciiString& timerName )
 	NamedTimerMapIt mapIt = m_namedTimers.find(timerName);
 	if (mapIt != m_namedTimers.end())
 	{
-		TheDisplayStringManager->freeDisplayString( mapIt->second->displayString );
 		deleteInstance(mapIt->second);
 		m_namedTimers.erase(mapIt);
 		return;
@@ -880,99 +870,15 @@ namespace
 	constexpr const Int kHudAnchorY = -1;
 	constexpr const Int kHudGapPx = 6;
 	inline Bool isAtHudAnchorPos(const Coord2D &p) { return p.x == kHudAnchorX && p.y == kHudAnchorY; }
-}
 
-//-------------------------------------------------------------------------------------------------
-InGameUI::PlayerInfoList::PlayerInfoList()
-{
-	for (Int label = 0; label < ARRAY_SIZE(labels); ++label)
+	/// The first free pixel line below the strip of a repair or of a lost player, 0 without it.
+	Int getStripEnd()
 	{
-		std::fill(labels[label], labels[label] + ARRAY_SIZE(labels[label]), static_cast<DisplayString*>(nullptr));
-	}
-	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
-	{
-		std::fill(values[column], values[column] + ARRAY_SIZE(values[column]), static_cast<DisplayString*>(nullptr));
+		const Int bottom = GetDisconnectWindowBottom();
+		return bottom > 0 ? bottom + 2 * kHudGapPx : 0;
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
-void InGameUI::PlayerInfoList::init(const AsciiString &fontName, Int pointSize, Bool bold)
-{
-	Int i;
-	GameFont *listFont = TheWindowManager->winFindFont(fontName, pointSize, bold);
-
-	for (i = 0; i < ARRAY_SIZE(labels); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			if (!labels[i][j])
-			{
-				labels[i][j] = TheDisplayStringManager->newDisplayString();
-			}
-			labels[i][j]->setFont(listFont);
-		}
-	}
-
-	for (i = 0; i < ARRAY_SIZE(values); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			if (!values[i][j])
-			{
-				values[i][j] = TheDisplayStringManager->newDisplayString();
-			}
-			values[i][j]->setFont(listFont);
-		}
-	}
-
-	lastValues = LastValues();
-
-	for (i = 0; i < MAX_PLAYER_COUNT; ++i)
-	{
-		labels[LabelType_Team][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelTeam", L"T"));
-		labels[LabelType_Money][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoney", L"$"));
-		labels[LabelType_MoneyPerMinute][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoneyPerMinute", L"+"));
-		labels[LabelType_Rank][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelRank", L"*"));
-		labels[LabelType_Xp][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelXp", L"XP"));
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void InGameUI::PlayerInfoList::clear()
-{
-	Int i;
-
-	for (i = 0; i < ARRAY_SIZE(labels); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			TheDisplayStringManager->freeDisplayString(labels[i][j]);
-			labels[i][j] = nullptr;
-		}
-	}
-
-	for (i = 0; i < ARRAY_SIZE(values); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			TheDisplayStringManager->freeDisplayString(values[i][j]);
-			values[i][j] = nullptr;
-		}
-	}
-
-	lastValues = LastValues();
-}
-
-//-------------------------------------------------------------------------------------------------
-InGameUI::PlayerInfoList::LastValues::LastValues()
-{
-	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
-	{
-		std::fill(values[column], values[column] + ARRAY_SIZE(values[column]), ~0u);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 InGameUI::InGameUI()
 {
@@ -1900,7 +1806,7 @@ void InGameUI::update()
 						m_militarySubtitle->blockPos.x = m_militarySubtitle->position.x;
 						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString] = TheDisplayStringManager->newDisplayString();
 						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->reset();
-						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->setFont(	TheFontLibrary->getFont( m_militaryCaptionFont, TheGlobalLanguageData->adjustFontSize(m_militaryCaptionPointSize), m_militaryCaptionBold ) )	;
+						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->setFont( TheFontLibrary->getFont( "Segoe UI", TheGlobalLanguageData->adjustFontSize(m_militaryCaptionPointSize), FALSE ) );
 
 						m_militarySubtitle->blockDrawn = TRUE;
 						m_militarySubtitle->incrementOnFrame = currLogicFrame + (Int)(((Real)LOGICFRAMES_PER_SECOND * TheGlobalLanguageData->m_militaryCaptionDelayMS)/1000.0f);
@@ -2133,7 +2039,6 @@ void InGameUI::reset()
 	for (NamedTimerMapIt timerIt = m_namedTimers.begin(); timerIt != m_namedTimers.end(); ++timerIt)
 	{
 		NamedTimerInfo *info = timerIt->second;
-		TheDisplayStringManager->freeDisplayString(info->displayString);
 		deleteInstance(info);
 	}
 	m_namedTimers.clear();
@@ -2213,8 +2118,6 @@ void InGameUI::freeCustomUiResources()
 	m_networkLatencyString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_renderFpsString);
 	m_renderFpsString = nullptr;
-
-	m_playerInfoList.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2641,12 +2544,10 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 
       if (player)
 			{
-				UnicodeString tooltip;
+				UnicodeString owner;
 				//if (TheRecorder->isMultiplayer() && player->getPlayerType() == PLAYER_HUMAN)
 				if (TheRecorder->isMultiplayer() && player->isPlayableSide())
-					tooltip.format(L"%s\n%s", str.str(), ((Player *)player)->getPlayerDisplayName().str());
-				else
-					tooltip = str;
+					owner = ((Player *)player)->getPlayerDisplayName();
 
 				const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
@@ -2683,7 +2584,7 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 					//any popup box at all if that is the case!
 					if( displayName.compare( TheGameText->fetch( "OBJECT:Prop" ) ) )
 					{
-	  				TheMouse->setCursorTooltip(tooltip, -1, &rgb );
+	  				TheMouse->setObjectTooltip(str, owner, rgb, player->isPlayableSide());
 					}
 				}
 			}
@@ -3717,6 +3618,8 @@ void InGameUI::postDraw()
 			m_renderFpsString->getSize( nullptr, &top );
 			top += kHudAnchorY + 2 * kHudGapPx;
 		}
+		// the strip of a repair or of a lost player reaches over them on most screens
+		top = max( top, getStripEnd() );
 		BattleHud::drawEvents( events, count, top, menuCover );
 	}
 
@@ -3905,88 +3808,37 @@ void InGameUI::postDraw()
 	// draw named timers
 	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers && menuCover != QUIT_MENU_COVERS_ALL)
 	{
-//		Int namedTimerCount = 0;
-		Bool reverseXDir = (m_namedTimerPosition.x >= 0.5f);
-		Int startX = (Int)(m_namedTimerPosition.x * TheDisplay->getWidth());
-		Int startY = (Int)(m_namedTimerPosition.y * TheDisplay->getHeight());
-		Color bgColor = GameMakeColor( 0, 0, 0, 255 );
+		std::vector<BattleHud::Timer> timers;
 		for (NamedTimerMapIt mapIt = m_namedTimers.begin(); mapIt != m_namedTimers.end(); ++mapIt)
 		{
-			AsciiString timerName = mapIt->first;
-			NamedTimerInfo *info = mapIt->second;
-			DEBUG_ASSERTCRASH(info, ("No namedTimer info!"));
-			if (info)
+			const NamedTimerInfo *info = mapIt->second;
+			const TCounter *counter = TheScriptEngine->getCounter(mapIt->first);
+			const Int value = counter != nullptr ? counter->value : 0;
+			BattleHud::Timer timer;
+			timer.name = info->timerText;
+			timer.color = MenuStyle::WHITE;
+			if (info->isCountdown)
 			{
-				// found one - draw it
-				UnicodeString line;
-				Int framesLeft = TheScriptEngine->getCounter(timerName)->value;
-				UnsignedInt readyFrame = TheGameLogic->getFrame();
-				if (framesLeft > 0)
-					readyFrame += framesLeft;
-				Int readySecs = (Int)(SECONDS_PER_LOGICFRAME_REAL * (readyFrame - TheGameLogic->getFrame()));
-				if ( (info->isCountdown && readySecs != info->timestamp) || (!info->isCountdown && framesLeft != info->timestamp) )
+				const Int seconds = (Int)(SECONDS_PER_LOGICFRAME_REAL * max(value, 0));
+				timer.value.format(L"%d:%2.2d", seconds / 60, seconds % 60);
+				if (seconds == 0)
 				{
-					if (!readySecs && info->isCountdown)
+					if (m_namedTimerFlashDuration != 0.0f && TheGameLogic->getFrame() >= m_namedTimerLastFlashFrame + (Int)(m_namedTimerFlashDuration))
 					{
-						// go bold - we're good to go
-						info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerReadyFont,
-							TheGlobalLanguageData->adjustFontSize(m_namedTimerReadyPointSize), m_namedTimerReadyBold ) );
+						m_namedTimerUsedFlashColor = !m_namedTimerUsedFlashColor;
+						m_namedTimerLastFlashFrame = TheGameLogic->getFrame();
 					}
-					else
-					{
-						// if we were at 0, we've just fired - kill the bold
-						if (info->timestamp == 0 || info->isCountdown)
-						{
-							info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerNormalFont,
-								TheGlobalLanguageData->adjustFontSize(m_namedTimerNormalPointSize), m_namedTimerNormalBold ) );
-						}
-					}
-
-					info->timestamp = readySecs;
-					Int min = readySecs/60;
-					Int sec = readySecs - min*60;
-
-					if (!info->isCountdown)
-						line.format(L"%s %d", info->timerText.str(), framesLeft);
-					else
-					{
-						if (sec >= 10)
-							line.format(L"%s %d:%d", info->timerText.str(), min, sec);
-						else
-							line.format(L"%s %d:0%d", info->timerText.str(), min, sec);
-					}
-					info->displayString->setText(line);
+					if (m_namedTimerUsedFlashColor)
+						timer.color = MenuStyle::ACCENT;
 				}
-
-				// draw the text
-				Int drawX = startX;
-				if (reverseXDir)
-					drawX -= info->displayString->getWidth();
-				if (!readySecs && info->isCountdown)
-				{
-					if ( m_namedTimerFlashDuration != 0.0f )
-					{
-						if ( TheGameLogic->getFrame() >= m_namedTimerLastFlashFrame + (Int)(m_namedTimerFlashDuration) )
-						{
-							m_namedTimerUsedFlashColor = !m_namedTimerUsedFlashColor;
-							m_namedTimerLastFlashFrame = TheGameLogic->getFrame();
-						}
-						info->displayString->draw( drawX, startY, (m_namedTimerUsedFlashColor)?info->color:m_namedTimerFlashColor, bgColor );
-					}
-					else
-					{
-						info->displayString->draw( drawX, startY, info->color, bgColor );
-					}
-				}
-				else
-				{
-					info->displayString->draw( drawX, startY, info->color, bgColor );
-				}
-
-				// increment text spot to next location
-				startY -= info->displayString->getFont()->height;
 			}
+			else
+				timer.value.format(L"%d", value);
+			timers.push_back(timer);
 		}
+		if (!timers.empty())
+			BattleHud::drawTimers(&timers[0], (Int)timers.size(), (Int)(m_namedTimerPosition.x * TheDisplay->getWidth()), m_namedTimerPosition.x >= 0.5f,
+				(Int)(m_namedTimerPosition.y * TheDisplay->getHeight()));
 	}
 
 	// draw RMB scroll anchor
@@ -4337,8 +4189,8 @@ void InGameUI::militarySubtitle( const AsciiString& label, Int duration )
 	m_militarySubtitle->currentDisplayString = 0;
 	m_militarySubtitle->displayStrings[0] = TheDisplayStringManager->newDisplayString();
 	m_militarySubtitle->displayStrings[0]->reset();
-	m_militarySubtitle->displayStrings[0]->setFont(	TheFontLibrary->getFont( m_militaryCaptionTitleFont,
-		TheGlobalLanguageData->adjustFontSize(m_militaryCaptionTitlePointSize), m_militaryCaptionTitleBold ) );
+	m_militarySubtitle->displayStrings[0]->setFont( TheFontLibrary->getFont( "Segoe UI Semibold",
+		TheGlobalLanguageData->adjustFontSize(m_militaryCaptionTitlePointSize), FALSE ) );
 	m_militarySubtitle->color = GameMakeColor(m_militaryCaptionColor.red, m_militaryCaptionColor.green, m_militaryCaptionColor.blue, m_militaryCaptionColor.alpha);
 }
 
@@ -5219,6 +5071,8 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 		newFTD->m_pos3D.z = pos->z;
 		newFTD->m_pos3D.y = pos->y;
 		newFTD->m_text = text;
+		if (MenuStyle::isActive())
+			newFTD->m_dString->setFont( BattleHud::getFont( 18.0f ) );
 		newFTD->m_dString->setText(text);
 
 
@@ -5942,8 +5796,6 @@ void InGameUI::refreshGameTimeResources()
 void InGameUI::refreshPlayerInfoListResources()
 {
 	m_playerInfoListPointSize = TheGlobalData->m_playerInfoListFontSize;
-	Int adjustedPlayerInfoListPointSize = TheGlobalLanguageData->adjustFontSize(m_playerInfoListPointSize);
-	m_playerInfoList.init(m_playerInfoListFont, adjustedPlayerInfoListPointSize, m_playerInfoListBold);
 }
 
 void InGameUI::disableTooltipsUntil(UnsignedInt frameNum)
@@ -6073,6 +5925,7 @@ void InGameUI::drawTimeAndSuperweapons(Int seconds)
 {
 	const Int height = TheDisplay->getHeight();
 	const Int usualBottom = height * 6 / 10;
+	const Int top = getStripEnd();
 	Int bottom = usualBottom;
 	Int right = 0;
 
@@ -6080,120 +5933,36 @@ void InGameUI::drawTimeAndSuperweapons(Int seconds)
 	IRegion2D bar;
 	if (TheControlBar->getSpecialPowerShortcutRegion(&bar) && bar.lo.y < usualBottom)
 	{
-		if (BattleHud::getHeight(seconds >= 0) < bar.lo.y)
+		if (BattleHud::getHeight(seconds >= 0, top) < bar.lo.y)
 			bottom = bar.lo.y;
 		else
 			right = TheDisplay->getWidth() - bar.lo.x;
 	}
-	BattleHud::drawTimeAndSuperweapons(seconds, bottom, right);
+	BattleHud::drawTimeAndSuperweapons(seconds, bottom, right, top);
 }
 
 void InGameUI::drawPlayerInfoList()
 {
-	const Int baseX = (Int)(m_playerInfoListPosition.x * TheDisplay->getWidth());
-	const Int baseY = (Int)(m_playerInfoListPosition.y * TheDisplay->getHeight());
-	const Int lineH = m_playerInfoList.labels[PlayerInfoList::LabelType_Team][0]->getFont()->height;
-	const Int columnGap = static_cast<Int>(lineH * (6.0f / 12.0f) + 0.5f);
-
-	UnicodeString playerInfoListValue;
-	Int rowCount = 0;
-	Int maxValueWidths[PlayerInfoList::LabelType_Count] = {0};
-	Color rowColors[MAX_PLAYER_COUNT] = {0};
-	Int nameValueWidth[MAX_PLAYER_COUNT] = {0};
-	const Bool showMoneyPerMinute = TheGlobalData->m_showMoneyPerMinute;
-	Int column;
-
-	for (Int slotIndex = 0; slotIndex < MAX_SLOTS && rowCount < MAX_PLAYER_COUNT; ++slotIndex)
+	BattleHud::Watched players[MAX_SLOTS];
+	Int count = 0;
+	for (Int slotIndex = 0; slotIndex < MAX_SLOTS; ++slotIndex)
 	{
 		Player *player = ThePlayerList->getPlayerFromSlotIndex(slotIndex);
 		if (!player || player->isPlayerObserver())
 			continue;
 
 		const GameSlot *slot = TheGameInfo->getConstSlot(slotIndex);
-
-		const Int row = rowCount++;
-		const UnsignedInt teamValue = (slot && slot->getTeamNumber() >= 0) ? static_cast<UnsignedInt>(slot->getTeamNumber() + 1) : 0;
-		const Money *money = player->getMoney();
-		const UnsignedInt moneyValue = money->countMoney();
-		const UnsignedInt moneyPerMinuteValue = money->getCashPerMinute();
-		const UnsignedInt rankValue = static_cast<UnsignedInt>(player->getRankLevel());
-		const UnsignedInt xpValue = static_cast<UnsignedInt>(player->getSkillPoints());
-		const UnicodeString nameValue = player->getPlayerDisplayName();
-
-		const UnsignedInt currentValues[] = {
-			teamValue,
-			moneyValue,
-			moneyPerMinuteValue,
-			rankValue,
-			xpValue
-		};
-		static_assert(ARRAY_SIZE(currentValues) == PlayerInfoList::LabelType_Count, "Incorrect array size");
-		for (column = 0; column < ARRAY_SIZE(currentValues); ++column)
-		{
-			UnsignedInt &lastValue = m_playerInfoList.lastValues.values[column][row];
-			if (lastValue != currentValues[column])
-			{
-				if (column == PlayerInfoList::ValueType_MoneyPerMinute)
-				{
-					if (!showMoneyPerMinute)
-						continue;
-
-					playerInfoListValue = formatIncomeValue(currentValues[column]);
-				}
-				else
-				{
-					playerInfoListValue.format(L"%u", currentValues[column]);
-				}
-				m_playerInfoList.values[column][row]->setText(playerInfoListValue);
-				lastValue = currentValues[column];
-			}
-		}
-		if (m_playerInfoList.lastValues.name[row].isEmpty())
-		{
-			m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->setText(nameValue);
-			m_playerInfoList.lastValues.name[row] = nameValue;
-		}
-
-		for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-		{
-			const Int valueWidth = m_playerInfoList.values[column][row]->getWidth();
-			if (maxValueWidths[column] < valueWidth)
-				maxValueWidths[column] = valueWidth;
-		}
-
-		rowColors[row] = player->getPlayerColor();
-		nameValueWidth[row] = m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->getWidth();
+		BattleHud::Watched &watched = players[count++];
+		watched.name = player->getPlayerDisplayName();
+		watched.color = player->getPlayerColor();
+		watched.team = slot ? slot->getTeamNumber() + 1 : 0;
+		watched.money = player->getMoney()->countMoney();
+		watched.moneyPerMinute = player->getMoney()->getCashPerMinute();
+		watched.rank = player->getRankLevel();
+		watched.experience = player->getSkillPoints();
+		watched.isOut = !player->isPlayerActive();
 	}
 
-	Int labelWidths[PlayerInfoList::LabelType_Count];
-	Int columnLabelX[PlayerInfoList::LabelType_Count];
-	Int labelX = baseX;
-	for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-	{
-		if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
-			continue;
-
-		labelWidths[column] = m_playerInfoList.labels[column][0]->getWidth();
-		columnLabelX[column] = labelX;
-		labelX += labelWidths[column] + maxValueWidths[column] + columnGap;
-	}
-
-	Int drawY = baseY - ((rowCount * lineH) / 2);
-	for (Int row = 0; row < rowCount; ++row)
-	{
-		TheDisplay->drawFillRect(baseX, drawY, labelX - baseX + nameValueWidth[row], lineH, GameMakeColor(0, 0, 0, m_playerInfoListBackgroundAlpha));
-
-		for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-		{
-			if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
-				continue;
-
-			m_playerInfoList.labels[column][row]->draw(columnLabelX[column], drawY, m_playerInfoListLabelColor, m_playerInfoListDropColor);
-			m_playerInfoList.values[column][row]->draw(columnLabelX[column] + labelWidths[column], drawY, m_playerInfoListValueColor, m_playerInfoListDropColor);
-		}
-
-		m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->draw(labelX, drawY, rowColors[row], m_playerInfoListDropColor);
-
-		drawY += lineH;
-	}
+	BattleHud::drawWatched(players, count, TheGlobalData->m_showMoneyPerMinute, (Int)(m_playerInfoListPosition.x * TheDisplay->getWidth()),
+		(Int)(m_playerInfoListPosition.y * TheDisplay->getHeight()), GetInGameChatTop());
 }

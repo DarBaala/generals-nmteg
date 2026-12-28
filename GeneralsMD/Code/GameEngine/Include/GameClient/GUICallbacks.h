@@ -43,6 +43,7 @@ extern void MainMenuInit( WindowLayout *layout, void *userData );
 extern void MainMenuUpdate( WindowLayout *layout, void *userData );
 extern void MainMenuShutdown( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+extern Bool MainMenuGoBack();	///< Esc closes the open part of the main menu. FALSE: the main menu is not on the screen.
 extern WindowMsgHandledType MainMenuInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 
 // Single Player Menu -----------------------------------------------------------------------------
@@ -342,6 +343,8 @@ extern void ShowInGameChat( Bool immediate = TRUE );
 void ResetInGameChat();
 void SetInGameChatType( InGameChatType chatType );
 Bool IsInGameChatActive();
+/// The pixel line above which the screen is free: the upper edge of the open chat, else that of the control bar.
+Int GetInGameChatTop();
 
 
 // Diplomacy Controls --------------------------------------------------------------------------------
@@ -362,6 +365,7 @@ WindowMsgHandledType IdleWorkerSystem( GameWindow *window, UnsignedInt msg, Wind
 // Disconnect Menu --------------------------------------------------------------------------------
 extern void ShowDisconnectWindow();
 extern void HideDisconnectWindow();
+extern Int GetDisconnectWindowBottom();	///< The first pixel line below the strip, 0 while it is hidden.
 extern void SetDisconnectWindowText(const UnicodeString &text);
 extern Bool IsDisconnectQuitClicked();	///< for loops that hold the game: asks the real mouse, no message of the game is needed
 extern WindowMsgHandledType DisconnectControlSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );

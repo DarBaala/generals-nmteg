@@ -54,8 +54,11 @@ namespace BattlePanel
 	void arrangeShortcuts();
 	/// Its windows go.
 	void forgetShortcuts();
-	/// The description of a button has just been filled.
-	void arrangeDescription(GameWindow *description);
+	/// The description of a button has just been filled. It looks the same with both panels. requirement: the last words of its text,
+	/// what the player still needs, can be empty.
+	void arrangeDescription(GameWindow *description, const UnicodeString &requirement);
+	/// Its right edge over the metal panel, in units of the page.
+	Real getOldDescriptionEnd();
 
 	/// The windows of the control bar go.
 	void forget();
@@ -69,6 +72,8 @@ namespace BattlePanel
 	Real getLeftEdge();
 	Real getRightEdge();
 	Real getAxis();
+	/// Nothing of the panel is higher than this. The bar may be folded: then it is lower, but this stays.
+	Real getTopEdge();
 	/// takeOff() gives the window its place and its drawing of now back.
 	void saveWindow(GameWindow *window);
 

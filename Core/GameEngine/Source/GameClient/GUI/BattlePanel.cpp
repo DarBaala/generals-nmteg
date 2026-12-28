@@ -88,12 +88,18 @@ static const Real CELL_GAP = 4.0f;
 static const Real COMMAND_HEIGHT = 61.0f;
 static const Real COMMAND_GAP = 6.0f;
 static const Real COLUMN_GAP = 17.0f;		///< with the line that stands for columns without a button
+static const Real POWER_NAME_GAP = 10.0f;
+static const Real POWER_NAME_MIN = 112.0f;	///< less is no room for a name
+static const Real POWER_NAME_MAX = 176.0f;
+static const Real SWITCH_NAME_WIDTH = 200.0f;
 static const Real POINTS_WIDTH = 204.0f;
 static const Real EMBLEM_SIZE = 124.0f;
 static const Real SHORTCUT_WIDTH = 75.0f;
 static const Real SHORTCUT_HEIGHT = 60.0f;
 static const Real SHORTCUT_STEP = 68.0f;
 static const Real DESCRIPTION_WIDTH = 460.0f;
+static const Real REQUIREMENT_GAP = 6.0f;
+static const Real OLD_PANEL_TOP = 0.69f;	///< part of the height: where the metal panel of the layout file ends, with a small gap
 
 static const Color PLATE = (Color)0xE6060C14;
 static const Color EDGE = (Color)0x33FFFFFF;
@@ -176,6 +182,9 @@ Bool s_openerHilited = FALSE;
 
 enum Content { NOTHING, COMMANDS, BEACON, BUILDING, TIMER, PLAYERS, PLAYER };
 
+/// Invisible objects of a mod that are only selected for their effect or for their commands.
+enum Helper { NO_HELPER, POWERS, SWITCH };
+
 /// What the places of the windows depend on. They are only moved when it changes.
 struct Arrangement
 {
@@ -185,19 +194,22 @@ struct Arrangement
 	UnsignedInt commands;	///< a bit for each visible button, or for each player
 	UnsignedInt upgrades;
 	Bool watchedUnit;			///< the picture of the selected thing beside the players
+	Helper helper;
 
 	Bool isWatching() const { return content == PLAYERS || content == PLAYER; }
 
 	Bool operator==(const Arrangement &other) const
 	{
 		return width == other.width && height == other.height && low == other.low && content == other.content
-			&& commands == other.commands && upgrades == other.upgrades && watchedUnit == other.watchedUnit;
+			&& commands == other.commands && upgrades == other.upgrades && watchedUnit == other.watchedUnit
+			&& helper == other.helper;
 	}
 };
 Arrangement s_arrangement;
 Real s_divider = 0.0f;								///< between the selected thing and its commands
 std::vector<Real> s_columnLines;			///< x of the lines that stand for columns without a button
 Real s_wordsX = 0.0f;									///< the words begin right of the picture and the small cells
+Real s_powerNameWidth = 0.0f;					///< of the names beside the powers of a helper, 0 without room for them
 
 GameWindow *find(const char *name)
 {
@@ -279,6 +291,16 @@ Real getRightEdge()
 Real getAxis()
 {
 	return PANEL_X + getHalf();
+}
+
+Real getOldDescriptionEnd()
+{
+	return MARGIN + DESCRIPTION_WIDTH;
+}
+
+Real getTopEdge()
+{
+	return MAP_TOP + getPage().height() - 1080.0f;
 }
 
 MenuStyle::Page getPage()
@@ -462,12 +484,30 @@ struct Key
 {
 	AsciiString label;
 	UnicodeString letter;
+	UnicodeString name;
 };
 typedef std::map<const CommandButton *, Key> KeyMap;
 KeyMap s_keys;
 
-/// The letter that presses this button, from the text of the game.
-const UnicodeString &getKey(const CommandButton *command)
+/// The label of a button alone, without a key in brackets and without a full stop at its end.
+UnicodeString getPlainName(const UnicodeString &label)
+{
+	UnicodeString name;
+	for (Int i = 0; i < label.getLength(); ++i)
+	{
+		const WideChar letter = label.getCharAt(i);
+		if ((letter == L'(' || letter == L'[') && i + 1 < label.getLength() && label.getCharAt(i + 1) == L'&')
+			break;
+		if (letter != L'&')
+			name.concat(letter);
+	}
+	while (!name.isEmpty() && (name.getCharAt(name.getLength() - 1) == L' ' || name.getCharAt(name.getLength() - 1) == L'.'))
+		name.truncateTo(name.getLength() - 1);
+	return name;
+}
+
+/// The name of this button and the letter that presses it, from the text of the game.
+const Key &getKey(const CommandButton *command)
 {
 	Key &key = s_keys[command];
 	if (key.label != command->getTextLabel())	// the label of a power changes with its level
@@ -475,6 +515,7 @@ const UnicodeString &getKey(const CommandButton *command)
 		key.label = command->getTextLabel();
 		key.letter.clear();
 		const UnicodeString text = TheGameText->fetch(key.label);
+		key.name = getPlainName(text);
 		for (Int i = 0; i + 1 < text.getLength(); ++i)
 		{
 			if (text.getCharAt(i) == L'&')
@@ -484,7 +525,7 @@ const UnicodeString &getKey(const CommandButton *command)
 			}
 		}
 	}
-	return key.letter;
+	return key;
 }
 
 typedef std::map<const ThingTemplate *, UnicodeString> DescriptionMap;
@@ -507,6 +548,34 @@ const UnicodeString &getDescription(const ThingTemplate *thing)
 	UnicodeString &stored = s_descriptions[thing];
 	stored = text;
 	return stored;
+}
+
+struct SwitchWords
+{
+	UnicodeString name;
+	UnicodeString text;
+};
+typedef std::map<const ThingTemplate *, SwitchWords> SwitchMap;
+SwitchMap s_switches;
+
+/// What the button that selects this helper says about it.
+const SwitchWords &getSwitchWords(const ThingTemplate *thing)
+{
+	const SwitchMap::const_iterator found = s_switches.find(thing);
+	if (found != s_switches.end())
+		return found->second;
+	SwitchWords &words = s_switches[thing];
+	for (const CommandButton *button = TheControlBar->getCommandButtons(); button != nullptr; button = button->getNext())
+	{
+		if (button->getCommandType() != GUI_COMMAND_SELECT_ALL_UNITS_OF_TYPE || button->getThingTemplate() == nullptr || !button->getThingTemplate()->isEquivalentTo(thing))
+			continue;
+		if (button->getTextLabel().isNotEmpty())
+			words.name = getPlainName(TheGameText->fetch(button->getTextLabel()));
+		if (button->getDescriptionLabel().isNotEmpty())
+			words.text = TheGameText->fetch(button->getDescriptionLabel());
+		break;
+	}
+	return words;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -551,6 +620,17 @@ Selection getSelection()
 		}
 	}
 	return selection;
+}
+
+/// A mod gives a general an object that nobody can see, click or attack. A button of the powers selects it, and its commands are
+/// the powers. All units that merely cannot be selected miss at least one of these properties.
+Helper getHelper(const Selection &selection)
+{
+	const Object *object = selection.object;
+	if (object == nullptr || selection.mixed || !object->isKindOf(KINDOF_NO_SELECT) || !object->isKindOf(KINDOF_UNATTACKABLE)
+		|| !object->isKindOf(KINDOF_CLICK_THROUGH) || !object->isKindOf(KINDOF_DRONE))
+		return NO_HELPER;
+	return object->getCommandSetString().isNotEmpty() ? POWERS : SWITCH;
 }
 
 /// A disguised thing of an enemy shows what it pretends to be.
@@ -813,6 +893,45 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 	}
 }
 
+/// The powers of a general have a title and names instead of a picture, a name and health.
+void drawHelper(const Page &page, const Selection &selection)
+{
+	drawVertical(page, s_divider, BLOCK_TOP, BOTTOM - BLOCK_TOP);
+	const Real x = PANEL_X + PADDING;
+	const Real top = down(page, CONTENT_TOP);
+	const Real textX = s_divider + PADDING;
+	const Real textWidth = getRight() - PADDING - textX;
+	if (s_arrangement.helper == SWITCH)
+	{
+		const SwitchWords &words = getSwitchWords(selection.object->getTemplate());
+		fitText(page, words.name, x, top - 5.0f, s_divider - PADDING - x, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		page.paragraph(words.text, textX, top - 4.0f, textWidth, 16.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		return;
+	}
+	page.text(MenuText::get(MenuText::PANEL_POWERS), x, top - 5.0f, s_divider - PADDING - x, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	if (s_arrangement.commands == 0)
+		page.paragraph(MenuText::get(MenuText::PANEL_NO_POWERS), textX, top - 4.0f, textWidth, 17.0f, MenuStyle::REGULAR, SOFT);
+	if (s_powerNameWidth <= 0.0f)
+		return;
+	for (Int i = 0; i < s_slots; ++i)
+	{
+		const CommandButton *command = isShown(s_commands[i]) ? (const CommandButton *)GadgetButtonGetData(s_commands[i]) : nullptr;
+		if (command == nullptr)
+			continue;
+		const UnicodeString &name = getKey(command).name;
+		const Box box = getBox(s_commands[i]);
+		Real size = 16.0f;
+		Real height = page.paragraphHeight(name, s_powerNameWidth, size, MenuStyle::REGULAR);
+		while (height > COMMAND_HEIGHT && size > 13.0f)
+		{
+			size -= 1.0f;
+			height = page.paragraphHeight(name, s_powerNameWidth, size, MenuStyle::REGULAR);
+		}
+		page.paragraph(name, toUnits(page, box.x + box.width) + POWER_NAME_GAP, toUnits(page, box.y) + (COMMAND_HEIGHT - height) * 0.5f, s_powerNameWidth, size,
+			MenuStyle::REGULAR, BitIsSet(s_commands[i]->winGetStatus(), WIN_STATUS_ENABLED) ? SIGN_COLOR : SOFT);
+	}
+}
+
 void drawBlock(const Page &page, Content content)
 {
 	if (content == PLAYERS || content == PLAYER)
@@ -836,6 +955,12 @@ void drawBlock(const Page &page, Content content)
 			drawCell(page, s_divider + PADDING + (Real)(i / 2) * (commandWidth + COMMAND_GAP), CONTENT_TOP + (Real)(i % 2) * (COMMAND_HEIGHT + COMMAND_GAP),
 				commandWidth, COMMAND_HEIGHT, PLACE);
 		page.paragraph(MenuText::get(MenuText::PANEL_NOTHING), s_wordsX, down(page, CONTENT_TOP - 5.0f), s_divider - PADDING - s_wordsX, 20.0f, MenuStyle::REGULAR, SOFT);
+		return;
+	}
+
+	if (s_arrangement.helper != NO_HELPER && getHelper(selection) != NO_HELPER)
+	{
+		drawHelper(page, selection);
 		return;
 	}
 
@@ -1073,7 +1198,7 @@ void drawCommand(GameWindow *window, WinInstanceData *instData)
 		if (type == GUI_COMMAND_PLAYER_UPGRADE || type == GUI_COMMAND_OBJECT_UPGRADE)
 			BattleSigns::draw(page, BattleSigns::CORNER, toUnits(page, box.x + box.width) - 14.0f, toUnits(page, box.y + box.height) - 14.0f, 14.0f, MenuStyle::ACCENT);
 		drawButtonState(page, window, instData, box);
-		const UnicodeString &key = getKey(command);
+		const UnicodeString &key = getKey(command).letter;
 		if (!key.isEmpty())
 			drawTile(page, key, box);
 	}
@@ -1281,7 +1406,8 @@ void drawShortcut(GameWindow *window, WinInstanceData *instData)
 //-------------------------------------------------------------------------------------------------
 GameWindow *s_descriptionName = nullptr;
 GameWindow *s_descriptionCost = nullptr;
-GameWindow *s_descriptionText = nullptr;
+UnicodeString s_descriptionText;
+UnicodeString s_requirement;	///< what is missing for it
 
 void drawDescription(GameWindow *window, WinInstanceData *)
 {
@@ -1301,7 +1427,11 @@ void drawDescription(GameWindow *window, WinInstanceData *)
 		costWidth += 12.0f;
 	}
 	fitText(page, withoutKey(GadgetStaticTextGetText(s_descriptionName)), x + 18.0f, y + 12.0f, width - 36.0f - costWidth, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	page.paragraph(GadgetStaticTextGetText(s_descriptionText), x + 18.0f, y + 44.0f, width - 36.0f, 17.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA);
+	Real textY = y + 44.0f;
+	if (!s_descriptionText.isEmpty())
+		textY += page.paragraph(s_descriptionText, x + 18.0f, textY, width - 36.0f, 17.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA) + REQUIREMENT_GAP;
+	if (!s_requirement.isEmpty())
+		page.paragraph(s_requirement, x + 18.0f, textY, width - 36.0f, 17.0f, MenuStyle::REGULAR, RED);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1409,11 +1539,45 @@ Arrangement getWantedArrangement()
 	if (TheInGameUI->getAllSelectedDrawables()->empty())
 		wanted.upgrades |= 0x200;
 	wanted.watchedUnit = wanted.isWatching() && isShown(s_windows[W_UNIT]);
+	wanted.helper = wanted.content == COMMANDS || wanted.content == NOTHING ? getHelper(getSelection()) : NO_HELPER;
 	return wanted;
+}
+
+/// The powers of a helper begin at the left, one after the other, with their names if there is room.
+void placePowers(const Page &page)
+{
+	const Real width = getCommandWidth();
+	const Real x = PANEL_X + PADDING;
+	const Real titleWidth = s_arrangement.helper == SWITCH ? SWITCH_NAME_WIDTH : page.textWidth(MenuText::get(MenuText::PANEL_POWERS), 20.0f, MenuStyle::SEMIBOLD) + 2.0f;
+	s_columnLines.clear();
+	s_divider = x + titleWidth + PADDING;
+	const Real left = s_divider + PADDING;
+	Int count = 0;
+	for (Int i = 0; i < s_slots; ++i)
+		count += s_arrangement.commands >> i & 1;
+	const Real room = getRight() - PADDING - left;
+	const Real cell = room / (Real)max(1, (count + 1) / 2);
+	s_powerNameWidth = min(POWER_NAME_MAX, cell - width - POWER_NAME_GAP - PADDING);
+	if (s_powerNameWidth < POWER_NAME_MIN)
+		s_powerNameWidth = 0.0f;
+	const Real step = s_powerNameWidth > 0.0f ? width + POWER_NAME_GAP + s_powerNameWidth + PADDING : width + COMMAND_GAP;
+	Int n = 0;
+	for (Int i = 0; i < s_slots; ++i)
+	{
+		if ((s_arrangement.commands >> i & 1) == 0)
+			continue;
+		page.place(s_commands[i], left + (Real)(n / 2) * step, down(page, CONTENT_TOP + (Real)(n % 2) * (COMMAND_HEIGHT + COMMAND_GAP)), width, COMMAND_HEIGHT);
+		++n;
+	}
 }
 
 void placeCommands(const Page &page)
 {
+	if (s_arrangement.helper != NO_HELPER)
+	{
+		placePowers(page);
+		return;
+	}
 	const Real width = getCommandWidth();
 	const Real right = getRight() - PADDING;
 	const Int columns = s_slots / 2;
@@ -1469,7 +1633,10 @@ void placeCells(const Page &page)
 		s_divider = x - PADDING;
 	}
 	const Real cellsX = x + PORTRAIT_WIDTH + 12.0f;
-	page.place(s_windows[W_PORTRAIT], x, down(page, CONTENT_TOP), PORTRAIT_WIDTH, CONTENT_HEIGHT);
+	if (s_arrangement.helper != NO_HELPER)
+		park(page, s_windows[W_PORTRAIT]);
+	else
+		page.place(s_windows[W_PORTRAIT], x, down(page, CONTENT_TOP), PORTRAIT_WIDTH, CONTENT_HEIGHT);
 	for (Int i = 0; i < MAX_BUILD_QUEUE_BUTTONS; ++i)
 		page.place(s_queue[i], cellsX + (Real)(i % 3) * (CELL_WIDTH + CELL_GAP), down(page, CONTENT_TOP + (Real)(i / 3) * (CELL_HEIGHT + CELL_GAP)), CELL_WIDTH, CELL_HEIGHT);
 	if (s_arrangement.upgrades < 0x100)
@@ -1828,7 +1995,7 @@ void takeOff()
 	restore(s_saved);
 	restore(s_savedShortcuts);
 	BattlePoints::forget();
-	s_descriptionName = s_descriptionCost = s_descriptionText = nullptr;
+	s_descriptionName = s_descriptionCost = nullptr;
 }
 
 void arrange()
@@ -1912,35 +2079,61 @@ void forgetShortcuts()
 		s_countdowns[i].command = nullptr;
 }
 
-void arrangeDescription(GameWindow *description)
+void arrangeDescription(GameWindow *description, const UnicodeString &requirement)
 {
-	if (!s_isOn || description == nullptr)
+	if (description == nullptr || !MenuStyle::isActive())
 		return;
-	if (s_descriptionName == nullptr)
+	s_descriptionName = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextName"));
+	s_descriptionCost = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextCost"));
+	GameWindow *text = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextDescription"));
+	if (s_descriptionName == nullptr || s_descriptionCost == nullptr || text == nullptr)
+		return;
+	description->winSetDrawFunc(drawDescription);
+	s_descriptionName->winSetDrawFunc(drawNothing);
+	s_descriptionCost->winSetDrawFunc(drawNothing);
+	text->winSetDrawFunc(drawNothing);
+
+	// the text ends with what is missing, which has a color of its own
+	s_descriptionText = GadgetStaticTextGetText(text);
+	s_requirement.clear();
+	const Int start = s_descriptionText.getLength() - requirement.getLength();
+	if (!requirement.isEmpty() && start >= 0 && wcscmp(s_descriptionText.str() + start, requirement.str()) == 0)
 	{
-		s_descriptionName = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextName"));
-		s_descriptionCost = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextCost"));
-		s_descriptionText = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextDescription"));
-		if (s_descriptionName == nullptr || s_descriptionCost == nullptr || s_descriptionText == nullptr)
-		{
-			s_descriptionName = nullptr;
-			return;
-		}
-		save(s_saved, description);
-		save(s_saved, s_descriptionName);
-		save(s_saved, s_descriptionCost);
-		save(s_saved, s_descriptionText);
-		setDraw(description, drawDescription);
-		setDraw(s_descriptionName, drawNothing);
-		setDraw(s_descriptionCost, drawNothing);
-		setDraw(s_descriptionText, drawNothing);
+		s_requirement = requirement;
+		s_descriptionText.truncateTo(start);
 	}
+	while (!s_descriptionText.isEmpty() && s_descriptionText.getCharAt(s_descriptionText.getLength() - 1) == L'\n')
+		s_descriptionText.truncateTo(s_descriptionText.getLength() - 1);
+
 	const Page page = getPage();
-	const Real height = 60.0f + page.paragraphHeight(GadgetStaticTextGetText(s_descriptionText), DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR);
-	const Real bottom = down(page, (isLow() ? BAR_TOP_LOW : BAR_TOP) - 14.0f);
-	GameWindow *shortcuts = TheControlBar->getSpecialPowerShortcutParent();
-	const Real right = shortcuts != nullptr && !shortcuts->winIsHidden() ? min(getRight(), page.width() - MARGIN - SHORTCUT_WIDTH - 12.0f) : getRight();
-	page.place(description, right - DESCRIPTION_WIDTH, bottom - height, DESCRIPTION_WIDTH, height);
+	Real height = 60.0f;
+	if (!s_descriptionText.isEmpty())
+		height += page.paragraphHeight(s_descriptionText, DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR);
+	if (!s_requirement.isEmpty())
+		height += page.paragraphHeight(s_requirement, DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR) + (s_descriptionText.isEmpty() ? 0.0f : REQUIREMENT_GAP);
+	Real x, bottom;
+	if (s_isOn)
+	{
+		GameWindow *shortcuts = TheControlBar->getSpecialPowerShortcutParent();
+		const Real right = shortcuts != nullptr && !shortcuts->winIsHidden() ? min(getRight(), page.width() - MARGIN - SHORTCUT_WIDTH - 12.0f) : getRight();
+		x = right - DESCRIPTION_WIDTH;
+		bottom = down(page, (isLow() ? BAR_TOP_LOW : BAR_TOP) - 14.0f);
+	}
+	else
+	{
+		// over the metal panel, which may be on its way down
+		x = MARGIN;
+		bottom = page.height() * OLD_PANEL_TOP;
+		GameWindow *marker = find("BackgroundMarker");
+		if (marker != nullptr)
+		{
+			ICoord2D usual, current;
+			TheControlBar->getBackgroundMarkerPos(&usual.x, &usual.y);
+			marker->winGetScreenPosition(&current.x, &current.y);
+			bottom = min(page.height() - MARGIN, bottom + toUnits(page, current.y - usual.y));
+		}
+	}
+	page.place(description, x, bottom - height, DESCRIPTION_WIDTH, height);
 	if (description->winIsHidden())
 		description->winBringToTop();
 }
@@ -1952,7 +2145,7 @@ void forget()
 	s_saved.clear();
 	forgetShortcuts();
 	BattlePoints::forget();
-	s_descriptionName = s_descriptionCost = s_descriptionText = nullptr;
+	s_descriptionName = s_descriptionCost = nullptr;
 	s_opener = nullptr;
 	for (Int i = 0; i < WINDOW_COUNT; ++i)
 		s_windows[i] = nullptr;
@@ -1965,6 +2158,9 @@ void freeResources()
 	s_cutImages.clear();
 	s_keys.clear();
 	s_descriptions.clear();
+	s_switches.clear();
+	s_descriptionText.clear();
+	s_requirement.clear();
 	BattleSigns::freeResources();
 }
 
