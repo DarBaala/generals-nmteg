@@ -151,6 +151,7 @@ public:
 
 	Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
 	void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
+	void xferPathfindQueue( Xfer *xfer );	///< Saves or loads the order of the queued pathfinds.
 	void forceMapRecalculation();	///< Force pathfind map recomputation. If region is given, only that area is recomputed
 
 	/** Returns an aircraft path to the goal.  */
@@ -286,6 +287,7 @@ protected:
 	/// TheSuperHackers @performance checkForMovement inside one search: the answer for a ground cell is kept until the next
 	/// search, because nothing that it reads (cell flags, units, obstacles) changes while a search runs.
 	Bool checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info);
+	Bool isNextLineCellBlocked(const Object *obj, const TCheckMovementInfo &info, Bool havePrev, const ICoord2D &prev);
 	void startMovementMemo();	///< call at the start of every search loop
 	/// TheSuperHackers @performance iterateCellsAlongLine with examineCellsCallback for a line on the ground. Every cell of a search
 	/// walks to the goal, mostly over the same cells: a cell that such a line cannot improve is passed without reading the cell.
@@ -429,10 +431,13 @@ private:
 #endif
 
 
+	void refillPathfindQueue();	///< Moves the oldest overflow request into the slot of the queue that became free.
+
 	// Pathfind queue
 	ObjectID			m_queuedPathfindRequests[PATHFIND_QUEUE_LEN];
 	Int						m_queuePRHead;
 	Int						m_queuePRTail;
+	std::vector<ObjectID>	m_overflowPathfindRequests;	///< Requests that found the queue full, oldest first. Empty unless the queue is full.
 	Int						m_cumulativeCellsAllocated;
 
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC

@@ -1349,14 +1349,13 @@ Bool AIUpdateInterface::blockedBy(Object *other)
 		return (hasHigherPathPriority(aiOther));
 	}
 
-	// we've been blocked for a while.  If we're crossing, just move through.
 	Coord3D ourDir = *obj->getUnitDirectionVector2D();
 	Coord3D theirDir = *other->getUnitDirectionVector2D();
 	// Dot product is our directions projected onto each other.
 	Real dotProduct = ourDir.x*theirDir.x	+ ourDir.y*theirDir.y;
-	if (getNumFramesBlocked()>LOGICFRAMES_PER_SECOND) {
-		if (dotProduct<=0.0f) return FALSE;  // we are not moving in the same direction.
-	}
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 A rule stood here that let a unit drive right through another one that points the other
+	// way after one second. The blocked frames were hardly ever counted that far, so nobody saw it at work. Now that they are
+	// counted, a blocked unit looks for a new way after two seconds instead of driving through the other one.
 
 	Real collisionAngle = ThePartitionManager->getRelativeAngle2D( obj, &otherPos );
 	Real otherAngle = ThePartitionManager->getRelativeAngle2D( other, &pos );
@@ -1537,11 +1536,9 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 					// Just wait.
 				}
 			}
-			else
-			{
-				// We are rotating, so don't accumulate blocked frames.
-				m_blockedFrames = 1;
-			}
+			// TheSuperHackers @bugfix DarBaala 29/12/2026 No reset of the blocked frames here for a unit that has to turn: doLocomotor does it
+			// while the unit really turns. Turning goes around a pivot beside the center, so close to the next point of its way a unit can
+			// be done with turning and still look as if it had to turn. It then waited behind a standing unit without end.
 		}
 	}
 	else
@@ -5375,6 +5372,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferBool(&m_isBlocked);
 		xfer->xferBool(&m_isBlockedAndStuck);
 	}
+	else if (xfer->getXferMode() == XFER_LOAD && m_waitingForPath)
+	{
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 A save game does not say whether the unit is moving. A unit that waits for
+		// its path has no goal for its locomotor yet, so it looked parked and was sent out of the way of the others. That took
+		// its path away, and its order ended.
+		m_isMoving = TRUE;
+	}
 
 }
 
@@ -5413,7 +5417,7 @@ void AIUpdateInterface::loadPostProcess()
 		}
 	}
 
-	// TheSuperHackers @bugfix bobtista 11/10/2026 The pathfind queue is not saved, so queue the pending request again.
+	// TheSuperHackers @bugfix bobtista 11/10/2026 The pathfind queue is not in older saves, so queue the pending request again.
 	if (m_waitingForPath && m_queueForPathFrame == 0)
 	{
 		TheAI->pathfinder()->queueForPath(getObject()->getID());

@@ -195,6 +195,8 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 		DEBUG_CRASH(("replaySavedParent == nullptr"));
 	}
 
+	// closed with Esc while "saved" was still shown: without this the window would close itself at once this time
+	s_fileSavePopupStartTime = 0;
 	ShowReplaySavedPopup(FALSE);
 	openLook();
 
@@ -317,7 +319,12 @@ static void saveReplay( UnicodeString filename )
 	}
 	else
 	{
-		translated.translate(filename);
+		// characters that no file name may have. A colon is the worst one: "12:30" is written into a hidden part of the
+		// file "12", the window says "saved" and the replay is never in the list.
+		UnicodeString allowed;
+		for (Int i = 0; i < filename.getLength(); ++i)
+			allowed.concat(wcschr(L"\\/:*?\"<>|", filename.getCharAt(i)) != nullptr ? L'-' : filename.getCharAt(i));
+		translated.translate(allowed);
 	}
 
 	AsciiString fullPath = TheRecorder->getReplayDir();
@@ -476,6 +483,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
       if( controlID == textEntryReplayNameKey )
       {
 				UnicodeString filename = GadgetTextEntryGetText( control );
+				filename.trim();	// a name of spaces only is no name
 				if (filename.isEmpty())
 					break;
 
@@ -499,6 +507,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
 				DEBUG_ASSERTCRASH( textEntryReplayName != nullptr, ("PopupReplaySystem - Unable to find text entry") );
 
 				UnicodeString filename = GadgetTextEntryGetText( textEntryReplayName );
+				filename.trim();
 				if (filename.isEmpty())
 					break;
 
@@ -527,6 +536,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
 			{
 				UnicodeString filename;
 				filename.set( GadgetTextEntryGetText( control ) );
+				filename.trim();
 				control = TheWindowManager->winGetWindowFromId( parent, buttonSaveKey );
 				if( control )
 				{

@@ -6,9 +6,14 @@ with or endorsed by Electronic Arts. A bought and installed Zero Hour is needed
 (Steam, EA App, Origin, The First Decade or disc). The setup holds no original
 game files.
 
+Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 are needed: NVIDIA
+GeForce GTX 600 or newer, AMD Radeon HD 7700 or newer, Intel HD Graphics 5500
+or newer.
+
 What is installed:
 - into the NMTEG64 folder inside the game folder: zh_nmteg64.exe (the 64-bit
-  game), the Visual C++ libraries it needs (msvcp140*.dll, vcruntime140*.dll)
+  game), Shaders.dat (ready shaders, so that effects appear without a hitch),
+  the Visual C++ libraries it needs (msvcp140*.dll, vcruntime140*.dll)
   and NMTEGReport.exe with NMTEGReport.ini - crash reports. After a crash the
   game offers to send a report to the author. Nothing is sent unless you press
   "Send";
@@ -22,8 +27,10 @@ What is installed:
 
 If one of these files was already in the game folder, the setup keeps a copy and
 puts it back on uninstall. Saves, replays and game settings (Options.ini) are
-not changed, except the line CameraWASD (tick box "camera with W, A, S, D"). If there is no Options.ini yet, one with high graphics and the
-screen resolution is created.
+not changed, except the line CameraWASD (tick box "camera with W, A, S, D") and,
+on the first install, the line Resolution: the game gets the resolution of the
+screen. An update does not change it. If there is no Options.ini yet, one with
+high graphics and the screen resolution is created.
 
 The original generalszh.exe is not changed. If the old 32-bit NMTEG Patch is
 found, the setup offers to remove it with its own uninstaller.

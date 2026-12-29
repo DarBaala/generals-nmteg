@@ -32,6 +32,7 @@
 
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/MatchReturn.h"
+#include "GameClient/SupportPage.h"
 #include "GameClient/UpdateCheck.h"
 #include "Common/MatchLog.h"
 #include "Common/CommandLine.h"
@@ -720,6 +721,23 @@ static void switchGameYes()
 	MessageBoxOk(title, body, nullptr);
 }
 
+/// The map editor beside the game: its own one, or the one of TheSuperHackers. Null when there is none.
+static const char *findMapEditor()
+{
+#if defined RTS_DEBUG
+	static const char *const editors[] = { "WorldBuilderD.exe", "WorldBuilderZHD.exe", "WorldBuilder.exe", "WorldBuilderZH.exe" };
+#else
+	static const char *const editors[] = { "WorldBuilder.exe", "WorldBuilderZH.exe" };
+#endif
+	for (Int i = 0; i < (Int)ARRAY_SIZE(editors); ++i)
+	{
+		const DWORD attributes = ::GetFileAttributes(editors[i]);
+		if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+			return editors[i];
+	}
+	return nullptr;
+}
+
 static void askSwitchGame()
 {
 	UnicodeString title, body;
@@ -752,6 +770,7 @@ static Real s_sideBottom = 0.0f;
 static GameWindow *buttonThisGame = nullptr;	///< the name of the running game beside buttonSwitchGame
 static GameWindow *buttonUpdate = nullptr;	///< looks for a newer version, see placeUpdateButton
 static AsciiString s_updateShown;	///< the newer version on it
+static GameWindow *buttonSupport = nullptr;	///< asks and then opens the support page in the browser, see placeSupportButton
 
 static UnicodeString getMenuText(MenuText::Id id)
 {
@@ -878,6 +897,31 @@ static void placeUpdateButton(const MenuStyle::Page &page, Real x)
 	buttonUpdate->winHide(FALSE);
 }
 
+/// TheSuperHackers @feature DarBaala 29/12/2026 In the right lower corner, on the line of the logo. It gives way to the other buttons of this line.
+static void placeSupportButton(const MenuStyle::Page &page)
+{
+	if (buttonSupport == nullptr)
+		return;
+	const UnicodeString title = getMenuText(MenuText::SUPPORT);
+	const Real width = MenuStyle::getHeartButtonWidth(page, title);
+	const Real height = 52.0f;
+	const Real left = page.width() - LEFT_MARGIN - width;
+	GameWindow *const others[] = { buttonCredits, buttonUpdate };
+	for (GameWindow *other : others)
+	{
+		if (other == nullptr || other->winIsHidden())
+			continue;
+		Real x, y, otherWidth, otherHeight;
+		page.getPlace(other, x, y, otherWidth, otherHeight);
+		if (x + otherWidth + 24.0f > left)
+			return;	// it stays hidden
+	}
+	page.place(buttonSupport, left, page.height() - FOOTER_HEIGHT + 14.0f - height * 0.5f, width, height);
+	MenuStyle::dress(buttonSupport, MenuStyle::HEART_BUTTON).title = title;
+	buttonSupport->winEnable(TRUE);
+	buttonSupport->winHide(FALSE);
+}
+
 /// Shows the main list and, beside the pressed item, the list of this part.
 static void showMenuPart(MenuPart part)
 {
@@ -910,7 +954,7 @@ static void showMenuPart(MenuPart part)
 		{ buttonSingleBack, PART_SINGLE, MenuText::BACK, MenuText::COUNT },
 		{ buttonRooms, PART_MULTIPLAYER, MenuText::FRIENDS, MenuText::FRIENDS_HINT },
 		{ buttonNetwork, PART_MULTIPLAYER, MenuText::LAN, MenuText::LAN_HINT },
-		{ buttonOnline, PART_MULTIPLAYER, MenuText::ONLINE, MenuText::ONLINE_HINT },
+		// ButtonOnline has no row and so stays hidden: its servers (EA, GameSpy) are gone for both games
 		{ buttonMultiBack, PART_MULTIPLAYER, MenuText::BACK, MenuText::COUNT },
 		{ buttonLoad, PART_LOADREPLAY, MenuText::LOAD_GAME, MenuText::LOAD_GAME_HINT },
 		{ buttonReplay, PART_LOADREPLAY, MenuText::LOAD_REPLAY, MenuText::LOAD_REPLAY_HINT },
@@ -1029,6 +1073,7 @@ static void showMenuPart(MenuPart part)
 		buttonCredits->winHide(FALSE);
 	}
 	placeUpdateButton(page, footerX);
+	placeSupportButton(page);
 }
 
 /// "2:35 left" on the return button.
@@ -1047,6 +1092,7 @@ static void styleMainMenu()
 {
 	buttonThisGame = buttonSwitchGame != nullptr ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonThisGameNMTEG") : nullptr;
 	buttonUpdate = UpdateCheck::canCheck() ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonUpdateNMTEG") : nullptr;
+	buttonSupport = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonSupportNMTEG");
 
 	MenuStyle::Page::placeFullScreen(parentMainMenu);
 	MenuStyle::dress(parentMainMenu, MenuStyle::PAGE).paint = paintMainMenu;
@@ -1085,10 +1131,17 @@ static Bool handleStyledButton(GameWindow *button)
 		// no campaign is chosen any more, as with the button Back
 		TheCampaignManager->setCampaign(AsciiString::TheEmptyString);
 		campaignSelected = FALSE;
+		launchChallengeMenu = FALSE;
 		if (button == buttonDiffBack)
 			part = PART_SINGLE;
 	}
+	// the second half of a double click would close the list that the first one opened
+	static UnsignedInt s_openedTime = 0;
+	const UnsignedInt now = timeGetTime();
+	if (s_part == part && part != PART_NONE && now - s_openedTime <= GetDoubleClickTime())
+		return TRUE;
 	showMenuPart(s_part == part ? PART_NONE : part);
+	s_openedTime = now;
 	return TRUE;
 }
 
@@ -1179,6 +1232,12 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	buttonExit = TheWindowManager->winGetWindowFromId( parentMainMenu, exitID );
 	buttonMOTD = TheWindowManager->winGetWindowFromId( parentMainMenu, motdID );
 	buttonWorldBuilder = TheWindowManager->winGetWindowFromId( parentMainMenu, worldBuilderID );
+	// TheSuperHackers @bugfix No item for a map editor that is not there.
+	if (buttonWorldBuilder != nullptr && findMapEditor() == nullptr)
+	{
+		buttonWorldBuilder->winHide(TRUE);
+		buttonWorldBuilder = nullptr;
+	}
 	buttonReplay = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonReplayID );
 	buttonLoadReplay = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonLoadReplayID );
 	buttonLoad = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonLoadID );
@@ -1564,6 +1623,20 @@ static void askReturnOnce()
 	}
 }
 
+/// Once per run: without it a player only notices that every start forgets the settings.
+static void tellSettingsNotSaved()
+{
+	const AsciiString file = UserPreferences::takeFailedFile();
+	if (file.isEmpty())
+		return;
+	WideChar path[_MAX_PATH] = L"";	// in the code page of Windows, not UTF-8
+	MultiByteToWideChar(CP_ACP, 0, file.str(), -1, path, ARRAY_SIZE(path));
+	UnicodeString text;
+	text.format(MenuText::get(MenuText::SETTINGS_NOT_SAVED), path);
+	MessageBoxOk(UnicodeString(MenuText::get(MenuText::SETTINGS_NOT_SAVED_TITLE)), text, nullptr);
+	MatchLog::event("settings: %s could not be written", file.str());
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Main menu update method */
 //-------------------------------------------------------------------------------------------------
@@ -1592,6 +1665,8 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		if (!matchEndReason.isEmpty())
 			MessageBoxOk(UnicodeString(MenuText::get(MenuText::MATCH_ENDED)), MenuText::getOwnPart(matchEndReason), nullptr);
 	}
+
+	tellSettingsNotSaved();
 
 	if(DontShowMainMenu && justEntered)
 		justEntered = FALSE;
@@ -2085,7 +2160,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 #endif
 
 			// don't allow mouse click slop that occurs during transitions to unset this flag
-			if (TheTransitionHandler->isFinished() &&
+			// In the own look the other buttons stay beside the difficulties (settings, exit, the other game): the
+			// list is still open after them, so the choice stays too. It ends in handleStyledButton with the list.
+			if (TheTransitionHandler->isFinished() && !(s_styled && s_part == PART_DIFFICULTY) &&
 				controlID != buttonEasyID && controlID != buttonMediumID && controlID != buttonHardID)
 			{
 				// this toggle must only be reset if one of these buttons have not been pressed
@@ -2279,6 +2356,12 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 					break;
 				UpdateCheck::checkByHand();
 			}
+			else if( buttonSupport != nullptr && control == buttonSupport )
+			{
+				if(dontAllowTransitions)
+					break;
+				SupportPage::ask();
+			}
 			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
 			{
 				if(dontAllowTransitions)
@@ -2304,13 +2387,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			}
 			else if( controlID == worldBuilderID )
 			{
-#if defined RTS_DEBUG
-				if(_spawnl(_P_NOWAIT,"WorldBuilderD.exe","WorldBuilderD.exe", nullptr) < 0)
+				const char *editor = findMapEditor();
+				if (editor == nullptr || _spawnl(_P_NOWAIT, editor, editor, nullptr) < 0)
 					MessageBoxOk(TheGameText->fetch("GUI:WorldBuilder"), TheGameText->fetch("GUI:WorldBuilderLoadFailed"),nullptr);
-#else
-				if(_spawnl(_P_NOWAIT,"WorldBuilder.exe","WorldBuilder.exe", nullptr) < 0)
-					MessageBoxOk(TheGameText->fetch("GUI:WorldBuilder"), TheGameText->fetch("GUI:WorldBuilderLoadFailed"),nullptr);
-#endif
 			}
 			else if( controlID == getUpdateID )
 			{

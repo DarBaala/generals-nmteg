@@ -11,7 +11,8 @@
 ; ".none" mark if there was none), on a reinstall into {app}\NMTEG64\backup\run. If one fails, everything moved goes back,
 ; nothing is copied, setup shows a message and ends with an error (code 7 when silent). If the copying fails or is cancelled
 ; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
-; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd".
+; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd", and
+; on the first install of this patch the line Resolution (the size of the screen); an update or a repair leaves Resolution alone.
 ; A light setup (NMTEG-ZH64-Update-<version>.exe, /DNeeded="|<file name>|<file name>|") leaves out big files that are the same as in
 ; the last release. PrepareToInstall looks at each of them (size and SHA-256) before anything is changed and stops if one is
 ; missing or different; then the full setup is needed. release_files.ps1 finds out which files these are, build.cmd makes both.
@@ -30,8 +31,16 @@
   ; big picture of the start screen, made from the splash of the game, so it is not in git
   #define StartScreen "C:\zh64\ui\startart\StartScreen_ZeroHour.jpg"
 #endif
+#ifndef LookDir
+  ; backgrounds of this setup, made by look\look.ps1; they hold a picture of the game, so they are not in git either
+  #define LookDir "C:\zh64\ui\setuplook"
+#endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
+#endif
+#ifndef ShadersFile
+  ; ready shaders for the renderer, made by pack_shaders.py; the game works without this file
+  #define ShadersFile "C:\zh64\release\shaders\Shaders.dat"
 #endif
 #ifndef RoomsDir
   ; made by build.cmd: NMTEGRooms.exe, EOSSDK-Win64-Shipping.dll, NMTEGRooms.ini (product keys, never in git), EOS_THIRD_PARTY.txt
@@ -65,6 +74,7 @@
 #define GameSub "NMTEG64"
 #define DataDir "NMTEG64"
 #define OldAppKey "{6B0C1C4E-3C1B-4E0B-9A57-7F2C52A0D6E1}_is1"
+#define OurAppKey "{9E3F6A21-5B7C-4D2E-8F14-3A6C0B9D7E52}_is1"
 #ifndef OutName
   #ifdef Needed
     #define OutName "NMTEG-ZH64-Update-" + PatchVersion
@@ -86,7 +96,7 @@ DefaultDirName={code:GetGameDir}
 AppendDefaultDirName=no
 UsePreviousAppDir=no
 DirExistsWarning=no
-DisableWelcomePage=yes
+DisableWelcomePage=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -103,7 +113,11 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=2
-WizardStyle=modern
+WizardStyle=modern dark hidebevels
+; the look: see nmteg-look.iss
+WizardBackColor=#0a1119
+WizardImageFile=
+WizardSmallImageFile=
 MinVersion=10.0
 ShowLanguageDialog=auto
 LanguageDetectionMethod=uilanguage
@@ -185,9 +199,14 @@ en.RestoreFail=Could not put back the original file %1. Its copy is in %2.
 Name: "wasd"; Description: "{cm:Wasd}"; GroupDescription: "{cm:WasdGroup}"
 
 [Files]
+; backgrounds of the setup itself, first in the archive, so that they are there at once
+Source: "{#LookDir}\h-*.png"; Flags: dontcopy
+Source: "{#LookDir}\p-*.png"; Flags: dontcopy
 ; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
 Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags: ignoreversion
 Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; DestName: "{#IconName}"; Flags: ignoreversion
+; ready shaders: no hitch when an effect is seen for the first time
+Source: "{#ShadersFile}"; DestDir: "{app}\{#GameSub}"; DestName: "Shaders.dat"; Flags: ignoreversion
 ; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
 Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
@@ -268,6 +287,8 @@ Name: "{code:ProgramsDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}
 [Run]
 Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; Description: "{cm:RunGame}"; Flags: postinstall nowait skipifsilent unchecked; Check: not TestMode
 
+#include "nmteg-look.iss"
+
 [Code]
 const
   GameFolder = 'Command & Conquer Generals - Zero Hour';
@@ -301,7 +322,7 @@ var
   Restarting: Boolean;
   { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
   MovedNames, MovedTo, MarksMade: TStringList;
-  Prepared, SameContra, CopyStarted, CopyDone, NoDesktop: Boolean;
+  Prepared, SameContra, CopyStarted, CopyDone, NoDesktop, FirstInstall: Boolean;
   { files that were read to the end in this run: path -> right or not }
   LookedAt, LookedRight: TStringList;
 
@@ -405,6 +426,20 @@ begin
     Result := Key;
 end;
 
+{ This patch is not on the computer yet: no program and no saved files in the game folder, no entry in the list of programs.
+  Looked up before anything is changed. }
+function IsFirstInstall: Boolean;
+var
+  Key: String;
+begin
+  Key := RK('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#OurAppKey}');
+  Result := not Updating and not FileExists(ExpandConstant('{app}\{#GameSub}\{#ExeName}')) and not DirExists(ExpandConstant('{app}\{#DataDir}\backup'))
+    and not RegKeyExists(HKCU, Key);
+  if Result and not RegTest then
+    Result := not RegKeyExists(HKLM32, Key) and not RegKeyExists(HKLM64, Key);
+  Log('First install: ' + IntToStr(Ord(Result)));
+end;
+
 function GetSystemMetrics(Index: Integer): Integer;
 external 'GetSystemMetrics@user32.dll stdcall';
 
@@ -474,7 +509,9 @@ begin
   Text.Left := ScaleX(16);
   Text.Top := ScaleY(16);
   Text.Caption := CustomMessage(Message);
+  LookWaitSize(Result);
   Result.Show;
+  LookWait(Result, Text);
   Result.Update;
 end;
 
@@ -880,7 +917,7 @@ begin
     exit;
   end;
   if (FoundDir = '') and not WizardSilent then
-    case MsgBox(CustomMessage('NotFound'), mbConfirmation, MB_YESNOCANCEL) of
+    case LookMsgBox(CustomMessage('NotFound'), mbConfirmation, MB_YESNOCANCEL) of
       IDYES:
         begin
           ShellExec('open', SteamUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code);
@@ -1027,11 +1064,11 @@ begin
     WizardForm.DirEdit.Text := Games[GamePage.SelectedValueIndex];
   if (CurPageID = wpSelectDir) and not IsGameDir(WizardDirValue) then
   begin
-    MsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
+    LookMsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
     Result := False;
   end;
   if (CurPageID = wpReady) and IsGameDir(WizardDirValue) and not FindBase(WizardDirValue) then
-    if MsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    if LookMsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
     begin
       Result := False;
       exit;
@@ -1042,10 +1079,10 @@ begin
     Result := False;
     if TestMode then
     begin
-      MsgBox(CustomMessage('TestAdmin'), mbError, MB_OK);
+      LookMsgBox(CustomMessage('TestAdmin'), mbError, MB_OK);
       exit;
     end;
-    if MsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
+    if LookMsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
       exit;
     if ShellExec('runas', ExpandConstant('{srcexe}'), '/GameDir="' + WizardDirValue + '" /LANG=' + ActiveLanguage, '', SW_SHOWNORMAL, ewNoWait, Code) then
     begin
@@ -1053,7 +1090,7 @@ begin
       WizardForm.Close;
     end
     else
-      MsgBox(FmtMessage(CustomMessage('NoAdmin'), [IntToStr(Code)]), mbError, MB_OK);
+      LookMsgBox(FmtMessage(CustomMessage('NoAdmin'), [IntToStr(Code)]), mbError, MB_OK);
   end;
 end;
 
@@ -1100,7 +1137,7 @@ begin
       if RenameFile(MovedTo[I], Target) then
         Log('Put back ' + MovedNames[I])
       else
-        SuppressibleMsgBox(FmtMessage(CustomMessage('UndoFail'), [Target, MovedTo[I]]), mbError, MB_OK, IDOK);
+        LookSuppressibleMsgBox(FmtMessage(CustomMessage('UndoFail'), [Target, MovedTo[I]]), mbError, MB_OK, IDOK);
     end;
   end;
   for I := 0 to MarksMade.Count - 1 do
@@ -1240,6 +1277,7 @@ begin
     exit;
   end;
   LookAtDesktop;
+  FirstInstall := IsFirstInstall;
   Prepared := True;
   FinishOldUndo;
 #ifdef ContraDir
@@ -1258,7 +1296,7 @@ begin
   { old patch first, so that its files are gone before Missing() and SaveAll look at the folder }
   if (OldPage <> nil) and OldPage.Values[0] then
     if not RemoveOldPatch then
-      SuppressibleMsgBox(CustomMessage('OldFail'), mbInformation, MB_OK, IDOK);
+      LookSuppressibleMsgBox(CustomMessage('OldFail'), mbInformation, MB_OK, IDOK);
   Failed := SaveAll;
   if Failed <> '' then
     Result := FmtMessage(CustomMessage('BackupFail'), [Failed]);
@@ -1269,7 +1307,7 @@ begin
   Result := not FileExists(ExpandConstant('{app}\') + Name);
 end;
 
-{ The game picks low graphics on modern hardware by itself, so new players get proper defaults. An existing Options.ini stays as it is. }
+{ The game picks low graphics on modern hardware by itself, so new players get proper defaults. }
 function UserDataDir: String;
 var
   Leaf: String;
@@ -1293,19 +1331,18 @@ begin
     'StaticGameLOD = High' + #13#10, False);
 end;
 
-{ Tick box "wasd": sets the one line CameraWASD in Options.ini, every other byte of the file stays. Without the tick a
-  line that is there becomes "no", and nothing is added. }
-procedure SetCameraWasd(const Enable: Boolean);
+{ Sets one line in an existing Options.ini, every other byte of the file stays. Add: the line is added when it is missing. }
+procedure SetOption(const Key, Value: String; const Add: Boolean);
 var
-  Name, Value, Line, Eol: String;
-  Rest, Part, Text: AnsiString;
+  Name, Line, Eol: String;
+  Rest, Part, Text, Old: AnsiString;
   P: Integer;
   Found: Boolean;
 begin
   Name := UserDataDir + '\Options.ini';
   if not LoadStringFromFile(Name, Rest) then
     exit;
-  if Enable then Value := 'CameraWASD = yes' else Value := 'CameraWASD = no';
+  Old := Rest;
   Text := '';
   Found := False;
   while Length(Rest) > 0 do
@@ -1317,26 +1354,47 @@ begin
     Delete(Rest, 1, P);
     Line := String(Part);
     P := Pos('=', Line);
-    if (P > 0) and (Lowercase(Trim(Copy(Line, 1, P - 1))) = 'camerawasd') then
+    if (P > 0) and (Lowercase(Trim(Copy(Line, 1, P - 1))) = Lowercase(Key)) then
     begin
       Eol := '';
       if Pos(#13, Line) > 0 then Eol := #13;
       if Pos(#10, Line) > 0 then Eol := Eol + #10;
-      Part := AnsiString(Value + Eol);
+      Part := AnsiString(Key + ' = ' + Value + Eol);
       Found := True;
     end;
     Text := Text + Part;
   end;
   if not Found then
   begin
-    if not Enable then
+    if not Add then
       exit;
     if (Length(Text) > 0) and (Text[Length(Text)] <> #10) then
       Text := Text + #13#10;
-    Text := Text + AnsiString(Value) + #13#10;
+    Text := Text + AnsiString(Key + ' = ' + Value) + #13#10;
   end;
-  if not SaveStringToFile(Name, Text, False) then
-    Log('Could not write CameraWASD into ' + Name);
+  if (Text <> Old) and not SaveStringToFile(Name, Text, False) then
+    Log('Could not write ' + Key + ' into ' + Name);
+end;
+
+{ Tick box "wasd". Without the tick a line that is there becomes "no", and nothing is added. }
+procedure SetCameraWasd(const Enable: Boolean);
+begin
+  if Enable then
+    SetOption('CameraWASD', 'yes', True)
+  else
+    SetOption('CameraWASD', 'no', False);
+end;
+
+{ First install: an Options.ini of the old game often has a small size, so it gets the current size of the primary monitor. }
+procedure SetScreenSize;
+var
+  Width, Height: Integer;
+begin
+  Width := GetSystemMetrics(0);
+  Height := GetSystemMetrics(1);
+  Log('Screen: ' + IntToStr(Width) + ' x ' + IntToStr(Height));
+  if (Width >= 800) and (Width <= 16384) and (Height >= 600) and (Height <= 16384) then
+    SetOption('Resolution', IntToStr(Width) + ' ' + IntToStr(Height), True);
 end;
 
 { After an update the game opens again. A setup with administrator rights leaves that to Explorer: the game must not get them. }
@@ -1404,12 +1462,14 @@ begin
       Log('Shortcuts not looked at: ' + GetExceptionMessage);
     end;
     WriteDefaultOptions;
+    if FirstInstall then
+      SetScreenSize;
     if not Updating then
       SetCameraWasd(WizardIsTaskSelected('wasd'));
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
     begin
       if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then
-        SuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
+        LookSuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
     end;
     Log('Base game Generals found: ' + IntToStr(Ord(FindBase(ExpandConstant('{app}')))));
   end;
@@ -1418,11 +1478,12 @@ end;
 { Copying failed or was cancelled after SaveAll: Inno has rolled back its own files; now the moved files go back. }
 procedure DeinitializeSetup;
 begin
+  LookEnding := True;
   if (MovedNames <> nil) and (MovedNames.Count > 0) and not CopyDone then
   begin
     Log('Setup did not finish (copy started: ' + IntToStr(Ord(CopyStarted)) + '): putting the moved files back');
     UndoAll;
-    SuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
+    LookSuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
   end;
 #ifdef Needed
   { the game knows that it had started this light setup: it offers the full one now }
@@ -1466,7 +1527,7 @@ begin
         else
         begin
           AllBack := False;
-          SuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFail'), [Target, Saved]), mbError, MB_OK, IDOK);
+          LookSuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFail'), [Target, Saved]), mbError, MB_OK, IDOK);
         end;
       end;
       DeleteFile(Saved + '.none');
@@ -1480,3 +1541,5 @@ begin
     RemoveDir(ExpandConstant('{app}\{#DataDir}'));
   end;
 end;
+
+#include "nmteg-look-pages.iss"

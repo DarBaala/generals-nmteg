@@ -322,6 +322,7 @@ void GameLogic::destroyAllObjectsImmediate()
 	processDestroyList();
 	DEBUG_ASSERTCRASH( m_objList == nullptr, ("destroyAllObjectsImmediate: Object list not cleared") );
 
+	m_objTable.clear();
 	m_objHash.clear();
 
 }
@@ -4077,7 +4078,17 @@ void GameLogic::addObjectToLookupTable( Object *obj )
 		return;
 
 	// add to lookup table
-	m_objHash[ obj->getID() ] = obj;
+	const size_t id = (size_t)obj->getID();
+	if (id < OBJ_TABLE_MAX)
+	{
+		if (id >= m_objTable.size())
+			m_objTable.resize(max((size_t)OBJ_HASH_SIZE, id + 1 + id / 2), nullptr);
+		m_objTable[id] = obj;
+	}
+	else
+	{
+		m_objHash[ obj->getID() ] = obj;
+	}
 
 }
 
@@ -4092,7 +4103,11 @@ void GameLogic::removeObjectFromLookupTable( Object *obj )
 		return;
 
 	// remove from lookup table
-	m_objHash.erase( obj->getID() );
+	const size_t id = (size_t)obj->getID();
+	if (id < m_objTable.size())
+		m_objTable[id] = nullptr;
+	else
+		m_objHash.erase( obj->getID() );
 
 }
 
@@ -5082,6 +5097,7 @@ void GameLogic::prepareLogicForObjectLoad()
 	* 9: Added m_rankPointsToAddAtGameStart, or else on a load game, your RestartGame button will forget your exp
   * 10: xfer m_superweaponRestriction
   * 11: TheSuperHackers @fix Save objects in reverse order so they load in correct order
+  * 12: TheSuperHackers @bugfix The order of the units that wait for a path
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xfer( Xfer *xfer )
@@ -5091,7 +5107,7 @@ void GameLogic::xfer( Xfer *xfer )
 #if RETAIL_COMPATIBLE_XFER_SAVE
 	const XferVersion currentVersion = 10;
 #else
-	const XferVersion currentVersion = 11;
+	const XferVersion currentVersion = 12;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -5441,6 +5457,11 @@ void GameLogic::xfer( Xfer *xfer )
   {
     m_superweaponRestriction = 0;
   }
+
+	if( version >= 12 )
+	{
+		TheAI->pathfinder()->xferPathfindQueue( xfer );
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

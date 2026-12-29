@@ -127,7 +127,10 @@ View *View::prependViewToList( View *list )
 
 void View::zoom( Real height )
 {
-	setHeightAboveGround(getHeightAboveGround() + height);
+	// TheSuperHackers @feature DarBaala 29/12/2026 Above the default limit the steps grow with the height, a fixed step would be
+	// hardly visible there.
+	const Real scale = max(1.0f, getHeightAboveGround() / getDefaultUserMaxHeightAboveGround());
+	setHeightAboveGround(getHeightAboveGround() + height * sqr(scale));
 }
 
 /**
@@ -198,12 +201,45 @@ void View::setPitchToDefault()
 	m_pitch = m_defaultPitch;
 }
 
+Real View::getDefaultUserZoomOutPercent()
+{
+	return 100.0f * getDefaultUserMaxHeight(TheGlobalData->m_iniMaxCameraHeight) / OriginalMaxHeight;
+}
+
+Real View::getUserZoomOutPercent()
+{
+	return 100.0f * getUserMaxHeight(TheGlobalData->m_maxCameraHeight) / OriginalMaxHeight;
+}
+
 Real View::getUserMaxHeightAboveGround() const
+{
+	return getUserMaxHeight(m_maxHeightAboveGround);
+}
+
+Real View::getDefaultUserMaxHeightAboveGround() const
+{
+	return getDefaultUserMaxHeight(m_maxHeightAboveGround);
+}
+
+Real View::getUserMaxHeight(Real startHeight)
+{
+	if (TheGlobalData->m_cameraZoomOutPercent <= 0)
+		return getDefaultUserMaxHeight(startHeight);
+	// Never below the height at the start of the match.
+	return max(startHeight, OriginalMaxHeight * TheGlobalData->m_cameraZoomOutPercent / 100);
+}
+
+Real View::getDefaultUserMaxHeight(Real startHeight)
 {
 	const Real scale = GameChoice::isContra() ? UserMaxHeightScaleContra : UserMaxHeightScale;
 	// Beyond this height the terrain draw size does not reach to the edges of the view.
 	const Real maxTerrainHeight = TheGlobalData->m_drawEntireTerrain ? 1000.0f : NormalTerrainMaxHeight * 2;
-	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * scale, maxTerrainHeight));
+	return max(startHeight, min(startHeight * scale, maxTerrainHeight));
+}
+
+void View::scaleMaxHeightAboveGround(Real factor)
+{
+	m_maxHeightAboveGround = max(m_minHeightAboveGround, m_maxHeightAboveGround * factor);
 }
 
 void View::setHeightAboveGround(Real z)

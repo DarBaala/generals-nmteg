@@ -601,6 +601,10 @@ void Read_Compiler_Identity(HMODULE compiler)
 
 // DX12Device::Get_Failure_Reason: the first failure since Init.
 char FailureReason[256] = "";
+DX12Device::FailureKind LastFailureKind = DX12Device::FAILURE_LATER;
+int TestFailInit = -1;	// DX12Device::Test_Fail_Init
+int TestRefuseAdapter = -1;	// DX12Device::Test_Refuse_Adapter
+std::vector<DX12Device::ListedAdapter> ListedAdapters;	// DX12Device::Get_Listed_Adapters
 
 void Set_Failure_Reason(const char * format, ...)
 {
@@ -1501,15 +1505,19 @@ void Debug_Log_Source(const std::string & source)
 // Shader cache ---------------------------------------------------------------------------------------
 //
 // One file per compiled shader in <user data>\ShaderCache\, named by the 128-bit key in hex. The key
-// covers everything that reaches D3DCompile: the source text, source name, entry point, target, flags
-// (no defines or include handler are used) and the compiler DLL identity, plus the cache format
-// version. A file is only used when every header field and the bytecode checksum match; otherwise the
+// covers everything that reaches D3DCompile: the source text, source name, entry point, target and flags
+// (no defines or include handler are used), plus the cache format version. The compiled shader belongs
+// to no graphics card, driver or version of d3dcompiler_47.dll. A file is only used when every header field and the bytecode checksum match; otherwise the
 // shader is compiled and the file overwritten. Files are written to a unique temporary name and then
 // renamed over the final name, so concurrent writers (other threads or processes) never expose a
 // partial file. I/O errors are ignored: the compiled shader is used either way. Failed compiles are not
 // stored.
+//
+// TheSuperHackers @performance DarBaala 29/12/2026 Shaders.dat beside the program holds the same entries for the
+// shaders of the usual matches, so that a new player has no hitches when an effect is seen for the first time.
+// Every entry is checked in the same way; without the file, or with a broken or old one, shaders are compiled as before.
 
-const unsigned SHADER_CACHE_FORMAT_VERSION = 1;
+const unsigned SHADER_CACHE_FORMAT_VERSION = 2;
 const char SHADER_CACHE_MAGIC[8] = { 'D', 'X', '1', '2', 'S', 'H', 'C', '\0' };
 const unsigned SHADER_CACHE_MAX_BYTECODE = 16 * 1024 * 1024;
 
@@ -1574,7 +1582,6 @@ ShaderCacheKey Compute_Shader_Cache_Key(const std::string & source, const char *
 	Hash_Field(key, entry, strlen(entry));
 	Hash_Field(key, target, strlen(target));
 	Hash_Field(key, &flags, sizeof(flags));
-	Hash_Field(key, CompilerIdentity.data(), CompilerIdentity.size());
 	return key;
 }
 
@@ -1598,6 +1605,103 @@ void Shader_Cache_Path(char * path, size_t size, const ShaderCacheKey & key, con
 		(unsigned long long)key.Lane[0], (unsigned long long)key.Lane[1], suffix);
 }
 
+// Everything of an entry except its bytecode.
+bool Is_Shader_Cache_Header(const ShaderCacheHeader & header)
+{
+	return memcmp(header.Magic, SHADER_CACHE_MAGIC, sizeof(header.Magic)) == 0
+		&& header.FormatVersion == SHADER_CACHE_FORMAT_VERSION
+		&& header.HeaderSize == sizeof(header)
+		&& header.BytecodeSize != 0 && header.BytecodeSize <= SHADER_CACHE_MAX_BYTECODE;
+}
+
+// Shaders.dat: this header, then the entries one after the other, each like a file of the cache.
+const char SHADER_PACK_MAGIC[8] = { 'D', 'X', '1', '2', 'P', 'A', 'C', 'K' };
+const LONGLONG SHADER_PACK_MAX_SIZE = 64 * 1024 * 1024;
+
+struct ShaderPackHeader
+{
+	char Magic[8];
+	UINT32 FormatVersion;
+	UINT32 Count;
+};
+
+std::once_flag ShaderPackOnce;
+std::vector<unsigned char> ShaderPack;		// both are only read after ShaderPackOnce
+std::map<std::pair<UINT64, UINT64>, size_t> ShaderPackEntries;
+std::atomic<unsigned> ShaderPackHits(0);
+
+void Read_Shader_Pack()
+{
+	char path[MAX_PATH];
+	const DWORD length = GetModuleFileNameA(nullptr, path, sizeof(path));
+	char * name = length != 0 && length < sizeof(path) ? strrchr(path, '\\') : nullptr;
+	if (name == nullptr || (size_t)(name + 1 - path) + sizeof("Shaders.dat") > sizeof(path))
+	{
+		return;
+	}
+	strcpy(name + 1, "Shaders.dat");
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		return;
+	}
+	LARGE_INTEGER file_size;
+	DWORD read = 0;
+	bool ok = false;
+	if (GetFileSizeEx(file, &file_size) && file_size.QuadPart >= (LONGLONG)sizeof(ShaderPackHeader) && file_size.QuadPart <= SHADER_PACK_MAX_SIZE)
+	{
+		ShaderPack.resize((size_t)file_size.QuadPart);
+		ok = ReadFile(file, ShaderPack.data(), (DWORD)ShaderPack.size(), &read, nullptr) && read == ShaderPack.size();
+	}
+	CloseHandle(file);
+
+	ShaderPackHeader pack;
+	if (ok)
+	{
+		memcpy(&pack, ShaderPack.data(), sizeof(pack));
+		ok = memcmp(pack.Magic, SHADER_PACK_MAGIC, sizeof(pack.Magic)) == 0 && pack.FormatVersion == SHADER_CACHE_FORMAT_VERSION;
+	}
+	size_t at = sizeof(pack);
+	for (UINT32 i = 0; ok && i < pack.Count; ++i)
+	{
+		ShaderCacheHeader header;
+		if (ShaderPack.size() - at < sizeof(header))
+		{
+			break;
+		}
+		memcpy(&header, &ShaderPack[at], sizeof(header));
+		if (!Is_Shader_Cache_Header(header) || ShaderPack.size() - at - sizeof(header) < header.BytecodeSize)
+		{
+			break;
+		}
+		ShaderPackEntries[std::make_pair(header.Key[0], header.Key[1])] = at;
+		at += sizeof(header) + header.BytecodeSize;
+	}
+}
+
+ComPtr<ID3DBlob> Load_Packed_Shader(const ShaderCacheKey & key, size_t source_length)
+{
+	std::call_once(ShaderPackOnce, Read_Shader_Pack);
+	ComPtr<ID3DBlob> blob;
+	const std::map<std::pair<UINT64, UINT64>, size_t>::const_iterator it = ShaderPackEntries.find(std::make_pair(key.Lane[0], key.Lane[1]));
+	if (it == ShaderPackEntries.end())
+	{
+		return blob;
+	}
+	ShaderCacheHeader header;
+	memcpy(&header, &ShaderPack[it->second], sizeof(header));
+	const unsigned char * code = &ShaderPack[it->second + sizeof(header)];
+	if (header.SourceLength != (UINT32)source_length || Bytecode_Checksum(code, header.BytecodeSize) != header.BytecodeChecksum
+		|| FAILED(D3DCreateBlobFunc(header.BytecodeSize, &blob)))
+	{
+		blob.Reset();
+		return blob;
+	}
+	memcpy(blob->GetBufferPointer(), code, header.BytecodeSize);
+	++ShaderPackHits;
+	return blob;
+}
+
 ComPtr<ID3DBlob> Load_Cached_Shader(const ShaderCacheKey & key, size_t source_length)
 {
 	char path[MAX_PATH];
@@ -1614,12 +1718,9 @@ ComPtr<ID3DBlob> Load_Cached_Shader(const ShaderCacheKey & key, size_t source_le
 	LARGE_INTEGER file_size;
 	if (GetFileSizeEx(file, &file_size)
 		&& ReadFile(file, &header, sizeof(header), &read, nullptr) && read == sizeof(header)
-		&& memcmp(header.Magic, SHADER_CACHE_MAGIC, sizeof(header.Magic)) == 0
-		&& header.FormatVersion == SHADER_CACHE_FORMAT_VERSION
-		&& header.HeaderSize == sizeof(header)
+		&& Is_Shader_Cache_Header(header)
 		&& header.Key[0] == key.Lane[0] && header.Key[1] == key.Lane[1]
 		&& header.SourceLength == (UINT32)source_length
-		&& header.BytecodeSize != 0 && header.BytecodeSize <= SHADER_CACHE_MAX_BYTECODE
 		&& (UINT64)file_size.QuadPart == (UINT64)sizeof(header) + header.BytecodeSize
 		&& SUCCEEDED(D3DCreateBlobFunc(header.BytecodeSize, &blob)))
 	{
@@ -1719,7 +1820,11 @@ ComPtr<ID3DBlob> Compile_Shader(const std::string & source, const char * name, c
 	if (use_cache)
 	{
 		cache_key = Compute_Shader_Cache_Key(source, name, entry, target, flags);
-		ComPtr<ID3DBlob> cached = Load_Cached_Shader(cache_key, source.size());
+		ComPtr<ID3DBlob> cached = Load_Packed_Shader(cache_key, source.size());
+		if (!cached)
+		{
+			cached = Load_Cached_Shader(cache_key, source.size());
+		}
 		if (cached)
 		{
 			++DX12Device_Counters.ShaderCacheHits;
@@ -2322,20 +2427,63 @@ UINT64 Upload_Constants(const void * data, unsigned size, void * last, UINT64 & 
 bool Select_Adapter()
 {
 	bool found = false;
+	bool too_old = false;
+	SIZE_T refused_memory = 0;
+	HRESULT refused = S_OK;
+	AdapterName[0] = '\0';
+	ListedAdapters.clear();
 	ComPtr<IDXGIAdapter1> candidate;
-	for (UINT i = 0; Factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i)
+	// The test sees the first card twice and refuses one of the two.
+	for (UINT i = 0; TestRefuseAdapter >= 0 ? i < 2 && Factory->EnumAdapters1(0, &candidate) == S_OK
+			: Factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i)
 	{
 		DXGI_ADAPTER_DESC1 desc;
 		if (FAILED(candidate->GetDesc1(&desc)))
 		{
 			continue;
 		}
+		DX12Device::ListedAdapter listed = {};
+		WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, listed.Name, sizeof(listed.Name) - 1, nullptr, nullptr);
+		listed.Vendor = desc.VendorId;
+		listed.Device = desc.DeviceId;
+		listed.Megabytes = (unsigned)(desc.DedicatedVideoMemory >> 20);
+		listed.Flags = desc.Flags;
 		if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
 		{
+			listed.Software = true;	// not asked
+			ListedAdapters.push_back(listed);
 			continue;
 		}
-		if (FAILED(D3D12CreateDeviceFunc(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr)))
+		HRESULT hr = D3D12CreateDeviceFunc(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr);
+		if (TestRefuseAdapter == (int)i)
 		{
+			hr = DXGI_ERROR_UNSUPPORTED;
+		}
+		if (TestFailInit == DX12Device::FAILURE_CARD_TOO_OLD)
+		{
+			hr = DXGI_ERROR_UNSUPPORTED;
+		}
+		else if (TestFailInit == DX12Device::FAILURE_NO_DEVICE)
+		{
+			hr = DXGI_ERROR_DEVICE_REMOVED;
+		}
+		listed.Result = hr;
+		ListedAdapters.push_back(listed);
+		if (FAILED(hr))
+		{
+			// The message names the biggest of the refused cards.
+			if (refused == S_OK || desc.DedicatedVideoMemory > refused_memory)
+			{
+				refused = hr;
+				refused_memory = desc.DedicatedVideoMemory;
+				if (!found)
+				{
+					AdapterDesc = desc;	// for Get_Adapter_Id
+				}
+				too_old = hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOINTERFACE || hr == E_INVALIDARG;
+				WideCharToMultiByte(CP_ACP, 0, desc.Description, -1, AdapterName, sizeof(AdapterName), nullptr, nullptr);
+				AdapterName[sizeof(AdapterName) - 1] = '\0';
+			}
 			continue;
 		}
 		if (!found || desc.DedicatedVideoMemory > AdapterDesc.DedicatedVideoMemory)
@@ -2350,6 +2498,15 @@ bool Select_Adapter()
 	{
 		WideCharToMultiByte(CP_ACP, 0, AdapterDesc.Description, -1, AdapterName, sizeof(AdapterName), nullptr, nullptr);
 		AdapterName[sizeof(AdapterName) - 1] = '\0';
+	}
+	else if (refused == S_OK)
+	{
+		Set_Failure_Reason("no graphics card with a driver was found");
+	}
+	else
+	{
+		LastFailureKind = too_old ? DX12Device::FAILURE_CARD_TOO_OLD : DX12Device::FAILURE_NO_DEVICE;
+		Set_Failure_Reason("Direct3D 12 at feature level 11_0 was refused, 0x%08x", (unsigned)refused);
 	}
 	return found;
 }
@@ -3714,7 +3871,6 @@ bool Init_Device(HWND hwnd)
 
 	if (!Select_Adapter())
 	{
-		Set_Failure_Reason("no graphics adapter supports Direct3D 12 (feature level 11_0)");
 		WWDEBUG_SAY(("DX12: no hardware adapter supports Direct3D 12 at feature level 11_0"));
 		return false;
 	}
@@ -3727,6 +3883,12 @@ bool Init_Device(HWND hwnd)
 	if (FAILED(hr))
 	{
 		Log_Failure("D3D12CreateDevice", hr);
+		return false;
+	}
+	LastFailureKind = DX12Device::FAILURE_LATER;
+	if (TestFailInit == DX12Device::FAILURE_LATER)
+	{
+		Log_Failure("test", E_FAIL);
 		return false;
 	}
 
@@ -4326,6 +4488,7 @@ bool DX12Device::Init(void * hwnd)
 		return true;
 	}
 	FailureReason[0] = '\0';
+	LastFailureKind = FAILURE_LATER;
 	if (!hwnd)
 	{
 		Set_Failure_Reason("there is no game window");
@@ -4340,6 +4503,7 @@ bool DX12Device::Init(void * hwnd)
 		Open_Debug_Log();
 		Debug_Log("initializing Direct3D 12");
 	}
+	LastFailureKind = FAILURE_NO_DEVICE;
 	if (!Init_Device((HWND)hwnd))
 	{
 		WWDEBUG_SAY(("DX12: initialization failed"));
@@ -4400,8 +4564,8 @@ void DX12Device::Shutdown()
 	Write_Counters("shutdown at frame", FrameNumber);
 	{
 		std::lock_guard<std::mutex> lock(ShaderCacheMutex);
-		Debug_Log("shader cache %s: hits=%llu misses=%llu stores=%llu bytes_read=%llu bytes_written=%llu (%s)",
-			Shader_Cache_Enabled() ? "on" : "off", ShaderCacheHitsTotal, ShaderCacheMissesTotal, ShaderCacheStoresTotal,
+		Debug_Log("shader cache %s: packed=%u hits=%llu misses=%llu stores=%llu bytes_read=%llu bytes_written=%llu (%s)",
+			Shader_Cache_Enabled() ? "on" : "off", ShaderPackHits.load(), ShaderCacheHitsTotal, ShaderCacheMissesTotal, ShaderCacheStoresTotal,
 			ShaderCacheBytesRead, ShaderCacheBytesWritten, CompilerIdentity.c_str());
 	}
 
@@ -4419,6 +4583,26 @@ const char * DX12Device::Get_Failure_Reason()
 	return FailureReason;
 }
 
+DX12Device::FailureKind DX12Device::Get_Failure_Kind()
+{
+	return LastFailureKind;
+}
+
+void DX12Device::Test_Fail_Init(FailureKind kind)
+{
+	TestFailInit = kind;
+}
+
+void DX12Device::Test_Refuse_Adapter(int index)
+{
+	TestRefuseAdapter = index;
+}
+
+const std::vector<DX12Device::ListedAdapter> & DX12Device::Get_Listed_Adapters()
+{
+	return ListedAdapters;
+}
+
 bool DX12Device::Is_Removed()
 {
 	return D3D && D3D->GetDeviceRemovedReason() != S_OK;
@@ -4431,6 +4615,12 @@ void DX12Device::Test_Remove_Device()
 	{
 		device5->RemoveDevice();
 	}
+}
+
+void DX12Device::Get_Adapter_Id(unsigned & vendor, unsigned & device)
+{
+	vendor = AdapterName[0] != '\0' ? AdapterDesc.VendorId : 0;
+	device = AdapterName[0] != '\0' ? AdapterDesc.DeviceId : 0;
 }
 
 const char * DX12Device::Get_Adapter_Name()
@@ -4929,7 +5119,9 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 		return;
 	}
 
-	FVFLayout fvf_layout;
+	// Most draws in a row have the same vertex format.
+	static FVFLayout fvf_layout;
+	static unsigned fvf_layout_fvf = 0;		// 0: nothing decoded yet
 	const FVFLayout * layout = &fvf_layout;
 	if (game_vs >= 0)
 	{
@@ -4948,14 +5140,19 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 			return;
 		}
 	}
-	else if (!Decode_FVF(desc.FVF, fvf_layout) || fvf_layout.Size > desc.VertexStride)
+	else if (((desc.FVF == 0 || desc.FVF != fvf_layout_fvf) && !Decode_FVF(desc.FVF, fvf_layout)) || fvf_layout.Size > desc.VertexStride)
 	{
+		fvf_layout_fvf = 0;
 		if (LastBadFVF != desc.FVF)
 		{
 			WWDEBUG_SAY(("DX12: unsupported FVF 0x%x with stride %u, draw skipped", desc.FVF, desc.VertexStride));
 			LastBadFVF = desc.FVF;
 		}
 		return;
+	}
+	else
+	{
+		fvf_layout_fvf = desc.FVF;
 	}
 
 	Ensure_Recording();

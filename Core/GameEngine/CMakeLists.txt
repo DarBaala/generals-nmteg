@@ -46,6 +46,8 @@ set(GAMEENGINE_SRC
     Include/Common/FileSystem.h
     Include/Common/FramePacer.h
     Include/Common/FrameRateLimit.h
+    Include/Common/FocusGuard.h
+    Include/Common/FocusLogic.h
     Include/Common/FrameProfile.h
     Include/Common/FileCacheWarmer.h
     Include/Common/FrameShots.h
@@ -221,6 +223,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/LookAtXlat.h
     Include/GameClient/MapUtil.h
     Include/GameClient/MessageBox.h
+    Include/GameClient/SupportPage.h
     Include/GameClient/UpdateCheck.h
     Include/GameClient/UpdateLogic.h
     Include/GameClient/MetaEvent.h
@@ -688,6 +691,7 @@ set(GAMEENGINE_SRC
 #    Source/Common/System/CriticalSection.cpp
 #    Source/Common/System/DataChunk.cpp
     Source/Common/System/CrashRecord.cpp
+    Source/Common/System/FocusGuard.cpp
     Source/Common/System/MatchLog.cpp
     Source/Common/System/CrashRecordGame.cpp
     Source/Common/System/Debug.cpp
@@ -849,6 +853,7 @@ set(GAMEENGINE_SRC
 #    Source/GameClient/GUI/GUICallbacks/Menus/WOLStatusMenu.cpp
 #    Source/GameClient/GUI/GUICallbacks/Menus/WOLWelcomeMenu.cpp
     Source/GameClient/GUI/GUICallbacks/MessageBox.cpp
+    Source/GameClient/SupportPage.cpp
     Source/GameClient/UpdateCheck.cpp
     Source/GameClient/GUI/GUICallbacks/ReplayControls.cpp
     Source/GameClient/GUI/GUICallbacks/SaveLoadFeedback.cpp

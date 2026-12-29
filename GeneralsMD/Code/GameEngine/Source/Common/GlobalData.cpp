@@ -49,6 +49,7 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
+#include "Common/GameChoice.h"
 #include "Common/INI.h"
 #include "Common/Registry.h"
 #include "Common/FrameRateLimit.h"
@@ -640,6 +641,7 @@ GlobalData::GlobalData()
 	m_renderFpsLimit = -1;
 	m_cameraWASD = FALSE;
 	m_cameraDrag = FALSE;
+	m_cameraZoomOutPercent = 0;
 	m_showFps = FALSE;
 	m_newBattlePanel = TRUE;
 	m_newLight = TRUE;
@@ -867,6 +869,7 @@ GlobalData::GlobalData()
 #endif
 	m_minCameraHeight = 100.0f;
 	m_maxCameraHeight = 300.0f;
+	m_iniMaxCameraHeight = 0.0f;
 	m_terrainHeightAtEdgeOfMap = 0.0f;
 
 	m_unitDamagedThresh = 0.5f;
@@ -1130,7 +1133,13 @@ GlobalData *GlobalData::newOverride()
 
 	// copy the data from the latest override (TheWritableGlobalData) to the newly created instance
 	DEBUG_ASSERTCRASH( TheWritableGlobalData, ("GlobalData::newOverride() - no existing data") );
+	WeaponBonusSet *weaponBonusSet = overrideData->m_weaponBonusSet;
 	*overrideData = *TheWritableGlobalData;
+
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 Every instance deletes its own weapon bonuses. The override shared those of the
+	// original, so a map changed them for all later matches, and removing the override deleted them.
+	*weaponBonusSet = *TheWritableGlobalData->m_weaponBonusSet;
+	overrideData->m_weaponBonusSet = weaponBonusSet;
 
 	//
 	// link the override to the previously created one, the link order is important here
@@ -1160,6 +1169,10 @@ void GlobalData::reset()
 {
 	DEBUG_ASSERTCRASH(this == TheWritableGlobalData, ("calling reset on wrong GlobalData"));
 
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 Loading a match sets this flag before it reads the map.ini and clears it at the end,
+	// then in the override only. Without this the original would stay in the state "loading screen" after the match.
+	const Bool loadScreenRender = TheWritableGlobalData->m_loadScreenRender;
+
 	//
 	// delete	any data instances that were loaded as an override and set the original
 	// global data instance as the singleton TheWritableGlobalData once again
@@ -1168,7 +1181,9 @@ void GlobalData::reset()
 	{
 
 		// get next instance
-		GlobalData* next = m_next;
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 Take it from the latest override. This function is called on the original,
+		// its own m_next is null, and the loop never ended when a match on a map with GameData in its map.ini was left.
+		GlobalData* next = TheWritableGlobalData->m_next;
 
 		// delete the head of the global data list (the latest override)
 		delete TheWritableGlobalData;
@@ -1177,6 +1192,8 @@ void GlobalData::reset()
 		TheWritableGlobalData = next;
 
 	}
+
+	TheWritableGlobalData->m_loadScreenRender = loadScreenRender;
 
 	//
 	// we now have the one single global data in TheWritableGlobalData singleton, lets sanity check
@@ -1212,9 +1229,18 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	}
 	// If we're multifile, then continue loading stuff into the Global Data as normal.
 
+	// The value of Options.ini comes back below, see applyCameraOverrides.
+	if (TheGlobalData->m_iniMaxCameraHeight > 0.0f)
+		TheWritableGlobalData->m_maxCameraHeight = TheGlobalData->m_iniMaxCameraHeight;
+
 	// parse the ini weapon definition
 	ini->initFromINI( TheWritableGlobalData, s_GlobalDataFieldParseTable );
 
+
+	// TheSuperHackers @tweak DarBaala 29/12/2026 Contra waits 5 minutes for a player whose connection is lost. The return to a
+	// match is built for the time of the original game.
+	if (GameChoice::isContra())
+		TheWritableGlobalData->m_networkPlayerTimeoutTime = 60000;
 
 	// override INI values with user preferences
 	OptionPreferences optionPref;
@@ -1273,6 +1299,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional CameraDrag key of Options.ini.
 	TheWritableGlobalData->m_cameraDrag = optionPref.getCameraDrag();
+
+	// TheSuperHackers @feature Optional CameraZoomOut key of Options.ini.
+	TheWritableGlobalData->m_cameraZoomOutPercent = optionPref.getCameraZoomOutPercent();
 
 	// TheSuperHackers @feature Optional ShowFps key of Options.ini.
 	TheWritableGlobalData->m_showFps = optionPref.getShowFps();

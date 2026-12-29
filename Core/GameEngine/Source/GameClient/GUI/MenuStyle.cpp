@@ -245,8 +245,29 @@ namespace
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 		};
 		memcpy(points, s_points[icon], sizeof(s_points[icon]));
+	}
+
+	/// The heart in a box of 1 x 1. Its curve is x = 16 sin^3 t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t.
+	Bool isInHeart(Real x, Real y)
+	{
+		const Real TOP = 11.93f;
+		const Real HEIGHT = 28.93f;
+		const Real side = fabsf(2.0f * x - 1.0f);	// 0 in the middle, 1 at the edge
+		if (side >= 1.0f)
+			return FALSE;
+		const Real up = TOP - y * HEIGHT;
+		const Real angle = asinf(cbrtf(side));
+		const Real angles[] = { angle, PI - angle };	// the upper and the lower edge above this place
+		Real edges[2];
+		for (Int i = 0; i < 2; ++i)
+		{
+			const Real t = angles[i];
+			edges[i] = 13.0f * cosf(t) - 5.0f * cosf(2.0f * t) - 2.0f * cosf(3.0f * t) - cosf(4.0f * t);
+		}
+		return up <= edges[0] && up >= edges[1];
 	}
 
 	/// The darkness of the main menu from left to right: dense behind the list, nothing where the scene shows.
@@ -295,6 +316,23 @@ namespace
 					const Real dy = ((Real)y + 0.5f) / (Real)height * 2.0f - 1.0f;
 					const Real part = max(0.0f, 1.0f - sqrtf(dx * dx + dy * dy));
 					opacity[y * width + x] = (UnsignedByte)roundToInt(255.0f * part * part * (3.0f - 2.0f * part));
+				}
+			}
+		}
+		else if (icon == ICON_HEART)
+		{
+			const Int PARTS = 8;	// of a pixel in each direction, for a soft edge
+			for (Int y = 0; y < height; ++y)
+			{
+				for (Int x = 0; x < width; ++x)
+				{
+					Int inside = 0;
+					for (Int i = 0; i < PARTS * PARTS; ++i)
+					{
+						if (isInHeart(((Real)x + ((Real)(i % PARTS) + 0.5f) / PARTS) / (Real)width, ((Real)y + ((Real)(i / PARTS) + 0.5f) / PARTS) / (Real)height))
+							++inside;
+					}
+					opacity[y * width + x] = (UnsignedByte)(inside * 255 / (PARTS * PARTS));
 				}
 			}
 		}
@@ -735,6 +773,13 @@ namespace
 		return BitIsSet(window->winGetStatus(), WIN_STATUS_ENABLED) ? 1.0f : 0.4f;
 	}
 
+	// HEART_BUTTON
+	const Real HEART_PADDING = 28.0f;
+	const Real HEART_WIDTH = 24.0f;
+	const Real HEART_HEIGHT = 22.0f;
+	const Real HEART_GAP = 15.0f;
+	const Real HEART_TEXT = 23.0f;
+
 	void drawButton(GameWindow *window, WinInstanceData *)
 	{
 		const LookMap::iterator found = s_looks.find(window);
@@ -809,6 +854,18 @@ namespace
 				drawHotField(page, b, hover);
 				page.text(title, b.x + 12.0f, b.y, b.width - 24.0f, b.height, getSize(look, 26.0f), look.weight, fade(WHITE, opacity), CENTER);
 				break;
+
+			case HEART_BUTTON:
+			{
+				page.fill(b.x, b.y, b.width, b.height, fade(SHADE, 0.75f * opacity));
+				page.frame(b.x, b.y, b.width, b.height, 1.0f, fade((Color)0x2EFFFFFF, opacity));
+				if (hover > 0.0f)
+					page.fill(b.x, b.y, b.width, b.height, fade(ACCENT, hover * opacity));
+				page.icon(ICON_HEART, b.x + HEART_PADDING, b.y + (b.height - HEART_HEIGHT) * 0.5f, HEART_WIDTH, HEART_HEIGHT, fade(hot ? ACCENT_TEXT : ACCENT, opacity));
+				const Real left = HEART_PADDING + HEART_WIDTH + HEART_GAP;
+				page.text(title, b.x + left, b.y, b.width - left - 4.0f, b.height, getSize(look, HEART_TEXT), look.weight, fade(hot ? ACCENT_TEXT : TEXT, opacity));
+				break;
+			}
 
 			case LINK:
 			{
@@ -1207,7 +1264,7 @@ namespace
 			if (data.cell == nullptr)
 				continue;
 			Int cellX = x;
-			Bool shifts = hot;	// the first text of the line under the mouse goes to the right, as far as nothing is cut off
+			Bool shifts = hot && !look.still;	// the first text of the line under the mouse goes to the right, as far as nothing is cut off
 			for (Int column = 0; column < list->columns; ++column)
 			{
 				const ListEntryCell &cell = data.cell[column];
@@ -1221,13 +1278,14 @@ namespace
 					shifts = shifts && string->getTextLength() == 0;
 					if (BitIsSet(window->winGetStatus(), WIN_STATUS_ONE_LINE))
 					{
+						const Int textWidth = cellX + cellWidth - page.pixels(6.0f) - textX;
 						if (visibleHeight == bottom - top)
-							drawLineOfText(string->getText(), font, textX, top, cellX + cellWidth - page.pixels(6.0f) - textX, bottom - top, color, LEFT);
-						else
+							drawLineOfText(string->getText(), font, textX, top, textWidth, bottom - top, color, LEFT);
+						else if (textWidth > 0)
 						{
 							IRegion2D part = clip;
 							part.hi.x = cellX + cellWidth;
-							drawString(getString(string->getText(), font, 0, color), textX, top + (bottom - top - font->height) / 2, color, &part);
+							drawString(getString(fitText(string->getText(), font, textWidth), font, 0, color), textX, top + (bottom - top - font->height) / 2, color, &part);
 						}
 					}
 					else
@@ -1461,11 +1519,21 @@ static GameWindow *createGadget(GameWindow *parent, const char *name, UnsignedIn
 	instData.m_owner = parent;
 	if (style == GWS_CHECK_BOX)
 		gadget = TheWindowManager->gogoGadgetCheckbox(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, nullptr, FALSE);
+	else if (style == GWS_HORZ_SLIDER)
+	{
+		SliderData sliderData = {};
+		gadget = TheWindowManager->gogoGadgetSlider(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, &sliderData, nullptr, FALSE);
+	}
 	else
 		gadget = TheWindowManager->gogoGadgetPushButton(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, nullptr, FALSE);
 	if (gadget != nullptr)
 		gadget->winSetWindowId(id);
 	return gadget;
+}
+
+Real getHeartButtonWidth(const Page &page, const UnicodeString &title)
+{
+	return HEART_PADDING + HEART_WIDTH + HEART_GAP + page.textWidth(title, HEART_TEXT, REGULAR) + HEART_PADDING;
 }
 
 GameWindow *createButton(GameWindow *parent, const char *name)
@@ -1476,6 +1544,56 @@ GameWindow *createButton(GameWindow *parent, const char *name)
 GameWindow *createCheckBox(GameWindow *parent, const char *name)
 {
 	return createGadget(parent, name, GWS_CHECK_BOX);
+}
+
+GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int maxValue)
+{
+	GameWindow *slider = createGadget(parent, name, GWS_HORZ_SLIDER);
+	if (slider != nullptr)
+		TheWindowManager->winSendSystemMsg(slider, GSM_SET_MIN_MAX, minValue, maxValue);
+	return slider;
+}
+
+GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters)
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *gadget = TheWindowManager->winGetWindowFromId(parent, id);
+	if (gadget != nullptr)
+		return gadget;
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_ENTRY_FIELD | GWS_MOUSE_TRACK | GWS_TAB_STOP);
+	instData.m_owner = parent;
+	EntryData data;
+	memset(&data, 0, sizeof(data));
+	data.maxTextLen = (Short)maxLetters;
+	gadget = TheWindowManager->gogoGadgetTextEntry(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, &data, nullptr, FALSE);
+	if (gadget != nullptr)
+		gadget->winSetWindowId(id);
+	return gadget;
+}
+
+GameWindow *createList(GameWindow *parent, const char *name, Int maxLines)
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *gadget = TheWindowManager->winGetWindowFromId(parent, id);
+	if (gadget != nullptr)
+		return gadget;
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_SCROLL_LISTBOX | GWS_MOUSE_TRACK);
+	instData.m_owner = parent;
+	ListboxData data;
+	memset(&data, 0, sizeof(data));
+	data.listLength = (Short)maxLines;
+	data.columns = 1;
+	data.scrollBar = TRUE;
+	data.audioFeedback = TRUE;
+	// not smaller: the parts of the scroll bar are made for this size and then follow it
+	gadget = TheWindowManager->gogoGadgetListBox(parent, WIN_STATUS_ENABLED | WIN_STATUS_ONE_LINE, 0, 0, 300, 300, &instData, &data, nullptr, FALSE);
+	if (gadget != nullptr)
+		gadget->winSetWindowId(id);
+	return gadget;
 }
 
 void setHint(GameWindow *window, const UnicodeString &hint)

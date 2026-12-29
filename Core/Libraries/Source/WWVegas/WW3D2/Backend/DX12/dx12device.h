@@ -30,6 +30,7 @@
 #pragma once
 
 #include "WWLib/always.h"
+#include <vector>
 
 struct ID3D12Device;
 struct ID3D12GraphicsCommandList;
@@ -312,9 +313,22 @@ public:
 	// Why the last Init or Set_Resolution failed, for the message the game shows: the first failure since
 	// Init was called (a missing DLL, no adapter, or the Direct3D call that failed). Empty when none.
 	static const char * Get_Failure_Reason();
+	// What the player can do about it. FAILURE_LATER: the device was there, so it may be a fault of the game.
+	enum FailureKind { FAILURE_CARD_TOO_OLD, FAILURE_NO_DEVICE, FAILURE_LATER };
+	static FailureKind Get_Failure_Kind();
+	// Test: the next Init fails like this.
+	static void Test_Fail_Init(FailureKind kind);
+	// Test: the next Init sees the first card twice, and Direct3D 12 refuses the one with this index.
+	static void Test_Refuse_Adapter(int index);
+	// Every graphics card that DXGI listed in the last Init, for the log. Result: what D3D12CreateDevice said, S_OK or S_FALSE
+	// for a card that works. Software is not asked.
+	struct ListedAdapter { char Name[128]; unsigned Vendor, Device, Megabytes, Flags; long Result; bool Software; };
+	static const std::vector<ListedAdapter> & Get_Listed_Adapters();
 	static void Shutdown();
 
 	static const char * Get_Adapter_Name();
+	// PCI ids of the card of Get_Adapter_Name, 0 when there is none.
+	static void Get_Adapter_Id(unsigned & vendor, unsigned & device);
 	static unsigned Get_Vendor_Id();
 	static unsigned Get_Device_Id();
 	static unsigned long long Get_Dedicated_Video_Memory();

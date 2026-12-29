@@ -75,7 +75,7 @@ namespace MenuStyle
 
 	enum Weight { LIGHT, REGULAR, SEMIBOLD, WEIGHT_COUNT };
 	enum Align { LEFT, CENTER, RIGHT };
-	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_FADE, ICON_COUNT };
+	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_FADE, ICON_HEART, ICON_COUNT };
 
 	/// Own pictures with colors, part of the exe (GeneralsMD/Code/Main/Pictures, RTS.RC). The same in both games.
 	enum Picture
@@ -154,6 +154,7 @@ namespace MenuStyle
 		SIDE_ITEM,			///< a line of the list beside it, with a hint under the title
 		PRIMARY,				///< the yellow button. With a hint the title stands left and the hint right
 		BUTTON,
+		HEART_BUTTON,		///< a dark button over the scene with a yellow heart before the title, all yellow under the mouse
 		LINK,						///< a button that is only text
 		SEGMENT,				///< one of several names, selected: the current one
 		COMBO,					///< a drop-down list with its text field, button and list
@@ -169,7 +170,7 @@ namespace MenuStyle
 
 	struct Look
 	{
-		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), paint(nullptr), value(nullptr), hover(0.0f), hoverTime(0) {}
+		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), still(FALSE), paint(nullptr), value(nullptr), hover(0.0f), hoverTime(0) {}
 
 		Kind kind;
 		UnicodeString title;	///< empty: the text of the window
@@ -181,6 +182,7 @@ namespace MenuStyle
 		Bool arrow;
 		Bool quiet;						///< COMBO: only its text field, there is nothing to choose from. SIDE_ITEM: not one of the choices (Back): gray, with a line above. SWITCH: without On and Off.
 													///< LIST: a chat, only the [name] has the color of the line. COMBO_CELL: without the field behind the value
+		Bool still;						///< LIST: the text of the line under the mouse stays exactly in its column, for a table with titles
 		void (*paint)(GameWindow *window, const Page &page);	///< PAGE: the picture. Others: drawn over the control
 		UnicodeString (*value)(Int position);									///< sliders: the text of the value, null: percent of the range
 		Real hover;						///< the drawing keeps it: 0 to 1 while the mouse comes
@@ -195,9 +197,14 @@ namespace MenuStyle
 	void setRowHeight(GameWindow *list, Real height);
 	/// Other columns than in the layout file, in percent of the width. Empties the list.
 	void setColumns(GameWindow *list, const Int *percent, Int count);
+	/// A HEART_BUTTON with this title is so wide.
+	Real getHeartButtonWidth(const Page &page, const UnicodeString &title);
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);
+	GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int maxValue);
+	GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters);
+	GameWindow *createList(GameWindow *parent, const char *name, Int maxLines);
 	/// Changes the hint of a dressed window.
 	void setHint(GameWindow *window, const UnicodeString &hint);
 	/// Hides everything in the window.
