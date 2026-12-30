@@ -64,6 +64,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "Common/Recorder.h"
 #include "Common/SpecialPower.h"
+#include "Common/StartProblem.h"
 #include "Common/TerrainTypes.h"
 #include "Common/Upgrade.h"
 #include "Common/OptionPreferences.h"
@@ -219,6 +220,7 @@ GameEngine::GameEngine()
 	m_logicTimeAccumulator = 0.0f;
 	m_quitting = FALSE;
 	m_isActive = FALSE;
+	m_activeChanges = 0;
 
 }
 
@@ -751,15 +753,11 @@ void GameEngine::init()
 	}
 	catch (INIException e)
 	{
-		if (e.mFailureMessage)
-			RELEASE_CRASH((e.mFailureMessage));
-		else
-			RELEASE_CRASH(("Uncaught Exception during initialization."));
-
+		StartProblem::crash(e.mFailureMessage != nullptr ? e.mFailureMessage : "Uncaught Exception during initialization.");
 	}
 	catch (...)
 	{
-		RELEASE_CRASH(("Uncaught Exception during initialization."));
+		StartProblem::crash("Uncaught Exception during initialization.");
 	}
 
 	resetSubsystems();

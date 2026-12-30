@@ -54,6 +54,7 @@ namespace
 	char s_device[300] = "";
 	char s_cards[1200] = "";
 	char s_exitCode[32] = "";
+	char s_endReason[64] = "";	///< why a start ended before the game began
 	char s_smallDump[MAX_PATH] = "";
 	char s_fullDump[MAX_PATH] = "";
 	char s_buffer[16384];
@@ -129,6 +130,7 @@ namespace
 		addField(used, "replay", s_replay);
 		addField(used, "reporter", s_reporter);
 		addField(used, "exit_code", s_exitCode);
+		addField(used, "end", s_endReason);
 		addField(used, "reason", s_reason);
 		addField(used, "where", s_where);
 		addField(used, "later", s_later);
@@ -569,6 +571,19 @@ namespace
 		return 0;
 	}
 
+	/// Tells the reporter about the normal end without the disk: Windows can refuse writing the record (ransomware protection,
+	/// full disk). The reporter makes the event; an older one has none, then only the record counts.
+	void tellReporterNormalEnd()
+	{
+		WCHAR name[48];
+		swprintf_s(name, L"Local\\NMTEGReport_End_%lu", GetCurrentProcessId());
+		HANDLE ended = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+		if (ended == nullptr)
+			return;
+		SetEvent(ended);
+		CloseHandle(ended);
+	}
+
 	void stopWatchdog()
 	{
 		if (s_watchdogThread == nullptr)
@@ -775,7 +790,7 @@ unsigned getMemoryLimitMB()
 	return s_memoryLimitMB;
 }
 
-void finish(int exitCode)
+void finish(int exitCode, const char *endReason)
 {
 	if (!s_open)
 		return;
@@ -785,11 +800,14 @@ void finish(int exitCode)
 		fatal(text, "end of WinMain");
 	lockRecord();
 	snprintf(s_exitCode, sizeof(s_exitCode), "%d", exitCode);
+	copyLine(s_endReason, sizeof(s_endReason), endReason);
 	if (s_fatal == 0)
 		s_state = "clean_exit";
 	writeRecord(true);
 	s_open = false;
 	unlockRecord();
+	if (s_fatal == 0)
+		tellReporterNormalEnd();
 	stopWatchdog();
 }
 
