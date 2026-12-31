@@ -116,9 +116,10 @@ public:
 	void addShippingMap(AsciiString mapName) { mapName.toLower(); m_allowedMaps.insert(mapName); }
 
 private:
+	void addClassicMap(); ///< the Twilight Flame of Zero Hour beside the one of Contra
 	void prepareUnseenMaps(const AsciiString &mapDir);
 	Bool clearUnseenMaps(const AsciiString &mapDir);
-	void loadMapsFromMapCacheINI(const AsciiString &mapDir);
+	void loadMapsFromMapCacheINI(const AsciiString &mapDir, const char *cacheName = m_mapCacheName);
 	Bool loadUserMapCacheINI(const AsciiString &userMapDir); ///< returns false if the cache is damaged: nothing of it is used then
 	Bool loadMapsFromDisk(const AsciiString &mapDir, Bool isOfficial, Bool filterByAllowedMaps = FALSE); // returns true if we needed to (re)parse a map
 	Bool addMap(const AsciiString &mapDir, const AsciiString &fname, const AsciiString &lowerFname, FileInfo &fileInfo, Bool isOfficial); ///< returns true if it had to (re)parse the map

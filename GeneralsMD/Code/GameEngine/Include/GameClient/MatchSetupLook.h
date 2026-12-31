@@ -50,6 +50,7 @@ namespace MatchSetupLook
 		GameWindow *mapName;
 		GameWindow *chooseMap;
 		GameWindow *cash;
+		GameWindow *speedCombo;						///< network match: the host chooses from a few speeds
 		GameWindow *limitSuperweapons;
 		GameWindow *start;
 		GameWindow *back;
@@ -87,7 +88,6 @@ namespace MatchSetupLook
 		GameWindow *ownMaps;
 		GameWindow *choose;
 		GameWindow *back;
-		GameWindow *notes;								///< a text of a mod about its maps, may be null
 	};
 	void openMapChoice(const MapChoice &choice);
 	void closeMapChoice();

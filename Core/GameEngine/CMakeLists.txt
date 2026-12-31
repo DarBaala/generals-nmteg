@@ -20,6 +20,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/BitFlagsIO.h
 #    Include/Common/BorderColors.h
 #    Include/Common/BuildAssistant.h
+    Include/Common/ClassicMap.h
 #    Include/Common/ClientUpdateModule.h
     Include/Common/CommandLine.h
     Include/Common/crc.h
@@ -886,6 +887,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/MessageStream/WindowXlat.cpp
     Source/GameClient/ParabolicEase.cpp
     Source/GameClient/RadiusDecal.cpp
+    Source/GameClient/RussianTextFixes.inl
     Source/GameClient/SelectionInfo.cpp
     Source/GameClient/Snow.cpp
     Source/GameClient/Statistics.cpp
