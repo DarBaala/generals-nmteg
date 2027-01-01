@@ -357,6 +357,8 @@ public:
 	// command list and ends with the next present (or is submitted after 16 such calls in a row);
 	// outside a frame, pending uploads are executed.
 	static void End_Frame(bool present);
+	// The next present waits for a free place in the queue of the screen (vertical sync). Only for that one.
+	static void Wait_For_Screen_Once() { WaitForScreen = true; }
 	// Clears the current viewport of the current render target and, when one is bound, its depth
 	// stencil buffer.
 	static void Clear(bool clear_color, bool clear_z_stencil, unsigned argb, float z, unsigned stencil);
@@ -398,6 +400,8 @@ public:
 	// Shading, light and color over the 3D picture drawn so far on the back buffer. Does nothing while
 	// a texture is the target. Main thread only.
 	static void Apply_Scene_Look(const DX12SceneLook & look);
+	// The picture is drawn without the look: frees its textures, if there are any. Main thread only.
+	static void Drop_Scene_Look();
 	// -dx12stats: the time the graphics card needs from here to the next mark is counted under this name (a literal).
 	static void Mark_GPU_Time(const char * name);
 	// Called when only the ground is drawn: the scene look treats it differently from what stands on it.
@@ -468,5 +472,6 @@ private:
 	static ID3D12Device * Device;
 	static unsigned Width;
 	static unsigned Height;
+	static bool WaitForScreen;
 	static unsigned long long FrameNumber;
 };

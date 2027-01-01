@@ -294,9 +294,14 @@ static UnicodeString s_roomsShownError;
 static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
 static Bool s_roomsReturnJoinAsked = FALSE;
 static Bool s_roomsLanAsGuest = FALSE;		///< the LAN of the room was started to ask the owner for its game
-static Bool s_roomsAfterMatch = FALSE;		///< a match of this room is over and the room goes on
+static Bool s_roomsAfterMatch = FALSE;		///< a match of this room is over (for the host maybe not yet) and the room goes on
+static Bool s_roomsGameFull = FALSE;			///< the game of a closed room has no free place now, the host can change that
+static Int s_roomsRefusal = -1;						///< the last reason why the host did not let this player into its game, for the log
+static UnsignedInt s_roomsUnknownSince = 0;	///< since when the host lets this player into games it does not know, 0: it does not
+static UnsignedInt s_roomsUnknownLast = 0;
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
+static UnsignedInt s_roomsHostGoneTime = 0;	///< since when the room has another owner than the game this player is in, 0: it has not
 
 // TheSuperHackers @feature DarBaala 29/12/2026 Open rooms: everybody sees them in the list on the right and joins with one click.
 // Only the new look has the list and the choice; without it the screen makes code rooms as before.
@@ -305,18 +310,21 @@ static GameWindow *buttonRoomForAll = nullptr;
 static GameWindow *entryRoomTitle = nullptr;
 static GameWindow *listboxRooms = nullptr;
 static GameWindow *buttonRoomsRefresh = nullptr;
+static GameWindow *buttonRoomHere = nullptr;		///< in the empty list: makes an open room at once
 static Bool s_openRoomChosen = FALSE;			///< the next room is an open one
 static UnicodeString s_openRoomTitle;			///< of the room of this player
 static UnicodeString s_openRoomName;			///< the name in the open room, maybe with a number because another player has the same
 static Int s_openRoomNameTries = 0;
 static UnsignedInt s_listShownChange = 0xFFFFFFFF;
 static UnsignedInt s_listNext = 0;				///< when the list is asked for again
+static Bool s_listEmpty = FALSE;					///< the last answer came and had no room of this version
 static UnsignedInt s_listFilledTime = 0;	///< a click just after the lines changed could mean another room
 static UnicodeString s_listNote;					///< why the last click did not join
 static std::vector<RoomLink::OpenRoom> s_shownRooms;
 static const UnsignedInt LIST_INTERVAL = 10 * 1000;	// Epic allows 30 searches per minute for each player
 static const UnsignedInt LIST_CLICK_PAUSE = 400;
 static void updateOpenRooms();
+static void updateRoomHere();
 static void placeRoomControls();
 
 void NetworkDirectConnectNoteBackPressed()
@@ -410,19 +418,48 @@ static void hidePCName()
 		GadgetTextEntrySetText(editPlayerName, getNumberedName());
 }
 
-/// An answer of the owner of an open room that asks for more than a message. FALSE: the usual message.
+/// The owner did not let this player into its game. FALSE: the usual message. roomsUpdate asks again every two seconds, so whatever
+/// lasts for a while must not open a window: the player could never close the last one.
 Bool NetworkDirectConnectJoinRefused(Int reason)
 {
 	if (!s_roomsMode)
 		return FALSE;
-	// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner still looks at the results of the match: roomsUpdate asks again until the
-	// next game is there, instead of a message every two seconds.
-	if (s_roomsAfterMatch && (reason == LANAPIInterface::RET_GAME_STARTED || reason == LANAPIInterface::RET_GAME_GONE))
-		return TRUE;
-	if (!RoomLink::isOpen())
-		return FALSE;
 	if (reason == LANAPIInterface::RET_BUSY || reason == LANAPIInterface::RET_CRC_MISMATCH)
 		return FALSE;
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The host made its next game between the two messages of a join: this player asked for
+	// the game of the last match and was let into the new one, which it had not heard of. That is no refusal, and leaving the room made
+	// the host throw the player out. Asked again, the host tells its new game first and gives the same place back.
+	if (reason == LANAPIInterface::RET_UNKNOWN)
+	{
+		const UnsignedInt UNKNOWN_LIMIT = 15 * 1000;
+		const UnsignedInt UNKNOWN_PAUSE = 6 * 1000;	// longer than a try takes: a new case
+		const UnsignedInt now = timeGetTime();
+		if (s_roomsUnknownSince == 0 || now - s_roomsUnknownLast > UNKNOWN_PAUSE)
+			s_roomsUnknownSince = max(now, 1u);
+		s_roomsUnknownLast = now;
+		if (now - s_roomsUnknownSince < UNKNOWN_LIMIT)
+		{
+			MatchLog::event("rooms: the host has a new game, it is asked for again");
+			s_roomsNextJoin = now + 250;
+			return TRUE;
+		}
+	}
+	if (reason != s_roomsRefusal)
+	{
+		s_roomsRefusal = reason;
+		MatchLog::event("rooms: the host does not let this player in yet, reason %d", reason);
+	}
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The owner still plays or looks at the results of the match: the line of the screen says
+	// so until the next game is there. This also holds for a player who left the room and came back with the code.
+	const Bool isOpen = RoomLink::isOpen();
+	s_roomsGameFull = !isOpen && reason == LANAPIInterface::RET_GAME_FULL;
+	if ((s_roomsAfterMatch || !isOpen) && (reason == LANAPIInterface::RET_GAME_STARTED || reason == LANAPIInterface::RET_GAME_GONE))
+	{
+		s_roomsAfterMatch = TRUE;
+		return TRUE;
+	}
+	if (s_roomsGameFull)
+		return TRUE;
 	if (reason == LANAPIInterface::RET_DUPLICATE_NAME && s_openRoomNameTries < 6 && TheLAN != nullptr)
 	{
 		// the next try of roomsUpdate goes with another name
@@ -434,11 +471,11 @@ Bool NetworkDirectConnectJoinRefused(Int reason)
 		name.concat(number);
 		s_openRoomName = name;
 		TheLAN->RequestSetName(name);
-		MatchLog::event("rooms: the name is taken in the open room, trying number %d", s_openRoomNameTries + 1);
+		MatchLog::event("rooms: the name is taken in the room, trying number %d", s_openRoomNameTries + 1);
 		return TRUE;
 	}
 	// full, started or gone: out of the room, so that the player can choose another one
-	MatchLog::event("rooms: the open room did not take this player (%d)", reason);
+	MatchLog::event("rooms: the room did not take this player (%d)", reason);
 	RoomLink::leave();
 	const MenuText::Id text = reason == LANAPIInterface::RET_GAME_FULL ? MenuText::OPEN_ROOM_IS_FULL
 		: reason == LANAPIInterface::RET_GAME_STARTED ? MenuText::ROOM_ERROR_LOCKED : MenuText::ROOM_CLOSED;
@@ -448,6 +485,10 @@ Bool NetworkDirectConnectJoinRefused(Int reason)
 
 static void roomsDeleteLan()
 {
+	s_roomsHostGoneTime = 0;
+	s_roomsGameFull = FALSE;
+	s_roomsRefusal = -1;
+	s_roomsUnknownSince = 0;
 	delete TheLAN;
 	TheLAN = nullptr;
 	s_roomsLanStarted = FALSE;
@@ -458,9 +499,11 @@ static UnicodeString roomsStatusText()
 {
 	const Int owner = RoomLink::getOwnerNumber();
 	const RoomLink::PeerState link = RoomLink::getPeerState(owner);
-	if (!s_roomsAfterMatch || !RoomLink::isInRoom() || owner == RoomLink::getMyNumber() || (TheLAN != nullptr && TheLAN->GetMyGame() != nullptr)
+	if ((!s_roomsAfterMatch && !s_roomsGameFull) || !RoomLink::isInRoom() || owner == RoomLink::getMyNumber() || (TheLAN != nullptr && TheLAN->GetMyGame() != nullptr)
 			|| (link != RoomLink::PEER_DIRECT && link != RoomLink::PEER_RELAY))
 		return RoomLink::getStatusText();
+	if (s_roomsGameFull)
+		return UnicodeString(MenuText::get(MenuText::ROOM_ERROR_FULL));
 	UnicodeString code, text;
 	code.translate(RoomLink::getCode());
 	text.format(MenuText::get(MenuText::ROOM_NEXT_GAME), code.str());
@@ -579,6 +622,7 @@ static void roomsUpdate()
 			GadgetStaticTextSetText(staticLocalIP, text);
 	}
 	updateOpenRooms();
+	updateRoomHere();
 	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
 		TheLAN->update();
 
@@ -634,13 +678,34 @@ static void roomsUpdate()
 		return;
 	const Int me = RoomLink::getMyNumber();
 	const Int owner = RoomLink::getOwnerNumber();
+	// TheSuperHackers @bugfix DarBaala 31/12/2026 The host closed its game or lost its network in the setup screen, and its last message did
+	// not arrive. The room has another owner then, but this player stayed in the setup screen of a game without a host for up to 160 seconds.
+	const UnsignedInt HOST_GONE_WAIT = 2000;	// the message of the host itself usually comes first
+	LANGameInfo *game = TheLAN->GetMyGame();
+	if (game != nullptr && !game->isGameInProgress() && owner != 0 && game->getIP(0) != 0 && game->getIP(0) != RoomLink::addressOf(owner))
+	{
+		if (s_roomsHostGoneTime == 0)
+		{
+			s_roomsHostGoneTime = max(now, 1u);
+		}
+		else if (now - s_roomsHostGoneTime >= HOST_GONE_WAIT && !LANbuttonPushed)
+		{
+			MatchLog::event("rooms: the host of the setup screen is gone, the owner is now %d", owner);
+			s_roomsHostGoneTime = 0;
+			TheLAN->leaveGameOfLostHost();
+		}
+		return;
+	}
+	s_roomsHostGoneTime = 0;
 	if (me == owner && s_roomsLanAsGuest && TheLAN->GetMyGame() == nullptr && s_roomsGuestOf == 0)
 	{
 		// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner left before this player was in its game, so the room fell to this player.
 		// There is no game to wait for any more. After a match the players know each other: the room goes on with a game of this player.
-		if (s_roomsAfterMatch)
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 So does every room with a code: only friends have it, and those who come after this
+		// player find the room open instead of gone. An open room is left, a stranger does not become its host.
+		if (s_roomsAfterMatch || !RoomLink::isOpen())
 		{
-			MatchLog::event("rooms: the owner left after the match, the room goes on with this player as the owner");
+			MatchLog::event("rooms: the owner left, the room goes on with this player as the owner");
 			roomsDeleteLan();
 			return;
 		}
@@ -651,6 +716,16 @@ static void roomsUpdate()
 	}
 	if (me == owner)
 	{
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 A player who is out of the room is out of the setup screen too, not 80 seconds later.
+		for (Int i = 1; game != nullptr && !game->isGameInProgress() && i < MAX_SLOTS; ++i)
+		{
+			const UnsignedInt ip = game->getSlot(i)->isHuman() ? game->getIP(i) : 0;
+			if (RoomLink::isRoomAddress(ip) && RoomLink::getPeerState(RoomLink::numberOf(ip)) == RoomLink::PEER_LEFT)
+			{
+				MatchLog::event("rooms: player %d is out of the room, its place in the game is free", RoomLink::numberOf(ip));
+				TheLAN->dropLostPlayer(i);
+			}
+		}
 		// the code for the friends: in the chat of the game options screen, and in the clipboard
 		if (!s_roomsCodeShown && TheLAN->GetMyGame() != nullptr && listboxChatWindowLanGame != nullptr)
 		{
@@ -670,7 +745,12 @@ static void roomsUpdate()
 	}
 	const RoomLink::PeerState ownerState = RoomLink::getPeerState(owner);
 	if (TheLAN->GetMyGame() != nullptr)
+	{
 		s_roomsGuestOf = owner;
+		s_roomsGameFull = FALSE;
+		s_roomsRefusal = -1;
+		s_roomsUnknownSince = 0;
+	}
 	if (TheLAN->GetMyGame() == nullptr && !LANbuttonPushed && now >= s_roomsNextJoin
 			&& (ownerState == RoomLink::PEER_DIRECT || ownerState == RoomLink::PEER_RELAY))
 	{
@@ -704,6 +784,7 @@ static const Real ROOMS_TOP = 196.0f;
 static const Real ROOMS_LIST_TOP = 326.0f;
 static const Real ROOMS_ROW = 48.0f;
 static const Real ROOMS_NOTE = 84.0f;
+static const Real ROOMS_TEXT = 24.0f;
 static const Int ROOMS_COLUMNS[] = { 37, 33, 13, 17 };
 
 static Real getJoinShift()
@@ -738,7 +819,7 @@ static void paintOpenRooms(const MenuStyle::Page &page)
 		const Bool failed = state == RoomLink::LIST_FAILED || RoomLink::getState() == RoomLink::STATE_FAILED;
 		const Bool known = RoomLink::getListChange() != 0 && s_listShownChange != 0xFFFFFFFF && state != RoomLink::LIST_NONE;
 		page.paragraph(getMenuText(failed ? MenuText::OPEN_ROOM_LIST_FAILED : known ? MenuText::OPEN_ROOM_NONE : MenuText::OPEN_ROOM_SEARCHING),
-			ROOMS_LEFT + 24.0f, ROOMS_LIST_TOP - 22.0f, width - 48.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+			ROOMS_LEFT + 24.0f, ROOMS_LIST_TOP - 22.0f, width - 48.0f, ROOMS_TEXT, MenuStyle::REGULAR, MenuStyle::TEXT);
 	}
 	else
 	{
@@ -790,6 +871,29 @@ static void paintConnect(GameWindow *, const MenuStyle::Page &page)
 }
 
 static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page);
+
+static const Real HERE_HEIGHT = 68.0f;
+
+/// TheSuperHackers @feature DarBaala 31/12/2026 Players waited before an empty list for others: the button that fills it stands in it.
+/// Only while the list is known to be empty and a room can be made, so not while it loads, after an error or on the way into a room.
+static void updateRoomHere()
+{
+	if (buttonRoomHere == nullptr)
+		return;
+	const Bool show = s_listEmpty && RoomLink::getListState() != RoomLink::LIST_FAILED && RoomLink::getState() == RoomLink::STATE_READY
+		&& s_roomsReturnCode.isEmpty() && TheNetwork == nullptr;
+	if (show != !buttonRoomHere->winIsHidden())
+	{
+		buttonRoomHere->winHide(!show);
+		if (show)
+		{
+			Int x = 0, y = 0, width = 0, height = 0;
+			buttonRoomHere->winGetScreenPosition(&x, &y);
+			buttonRoomHere->winGetSize(&width, &height);
+			MatchLog::event("ui: open room button of the empty list at %d,%d size %d,%d", x, y, width, height);
+		}
+	}
+}
 
 static void openLook()
 {
@@ -867,6 +971,17 @@ static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page)
 	MenuStyle::Look &list = MenuStyle::dress(listboxRooms, MenuStyle::LIST);
 	list.arrow = TRUE;
 	list.still = TRUE;
+
+	// above the list, which lies over the whole plate
+	buttonRoomHere = MenuStyle::createButton(parent, "NetworkDirectConnect.wnd:ButtonRoomHere");
+	if (buttonRoomHere != nullptr)
+	{
+		const UnicodeString here = getMenuText(MenuText::OPEN_ROOM_CREATE_HERE);
+		const Real top = ROOMS_LIST_TOP - 22.0f + page.paragraphHeight(getMenuText(MenuText::OPEN_ROOM_NONE), width - 48.0f, ROOMS_TEXT, MenuStyle::REGULAR) + 26.0f;
+		page.place(buttonRoomHere, ROOMS_LEFT + 24.0f, top, min(width - 48.0f, page.textWidth(here, 26.0f, MenuStyle::SEMIBOLD) + 80.0f), HERE_HEIGHT);
+		MenuStyle::dress(buttonRoomHere, MenuStyle::PRIMARY).title = here;
+		buttonRoomHere->winHide(TRUE);
+	}
 	MenuStyle::setRowHeight(listboxRooms, ROOMS_ROW);
 	MenuStyle::setColumns(listboxRooms, ROOMS_COLUMNS, ARRAY_SIZE(ROOMS_COLUMNS));
 	listboxRooms->winSetInputFunc(roomsListInput);
@@ -874,6 +989,7 @@ static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page)
 	for (GameWindow *control : controls)
 		control->winHide(FALSE);
 	s_shownRooms.clear();
+	s_listEmpty = FALSE;
 	s_listShownChange = 0xFFFFFFFF;
 	s_listNext = 0;
 	s_listNote.clear();
@@ -1003,6 +1119,7 @@ static void updateOpenRooms()
 		s_listShownChange = RoomLink::getListChange();
 		s_listNext = now + LIST_INTERVAL;
 		fillRooms();
+		s_listEmpty = RoomLink::getListState() == RoomLink::LIST_DONE && s_shownRooms.empty();
 	}
 	else if ((Int)(now - s_listNext) >= 0)
 	{
@@ -1177,6 +1294,7 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	entryRoomTitle = nullptr;
 	listboxRooms = nullptr;
 	buttonRoomsRefresh = nullptr;
+	buttonRoomHere = nullptr;
 	if (s_roomsMode)
 	{
 		roomsInit(layout);
@@ -1397,6 +1515,14 @@ WindowMsgHandledType NetworkDirectConnectSystem( GameWindow *window, UnsignedInt
 						roomsJoin();
 					else if (listboxRooms != nullptr && (control == buttonRoomByCode || control == buttonRoomForAll))
 						chooseRoomKind(control == buttonRoomForAll);
+					else if (buttonRoomHere != nullptr && control == buttonRoomHere)
+					{
+						// the same as "open" and then "create room"
+						MatchLog::event("ui: open room button of the empty list pressed");
+						chooseRoomKind(TRUE);
+						roomsCreate();
+						updateRoomHere();
+					}
 					else if (listboxRooms != nullptr && control == buttonRoomsRefresh)
 					{
 						s_listNote.clear();

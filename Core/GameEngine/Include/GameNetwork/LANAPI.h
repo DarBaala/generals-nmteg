@@ -297,6 +297,8 @@ public:
 	virtual void RequestGameJoin( LANGameInfo *game, UnsignedInt ip = 0 ) override;				///< Request to join a game
 	virtual void RequestGameJoinDirectConnect( UnsignedInt ipaddress ) override;						///< Request to join a game at an IP address
 	virtual void RequestGameLeave() override;																				///< Tell everyone we're leaving
+	void dropLostPlayer(Int player);																										///< As host: this player is gone and said nothing, its place is free again
+	void leaveGameOfLostHost();																												///< The host is gone and said nothing: as if it had said that it leaves
 	virtual void RequestAccept() override;																						///< Indicate we're OK with the game options
 	virtual void RequestHasMap() override;																						///< Send our map status
 	virtual void RequestChat( UnicodeString message, ChatType format ) override;						///< Send a chat message
@@ -374,6 +376,8 @@ protected:
 
 	// Resend timer ---------------------------------------------------------------------------
 	UnsignedInt					m_lastResendTime; // in ms
+
+	void backToGameOptions( const struct MapTransferResult &result );	///< the map did not reach everybody: no match, but the room stays
 
 	Bool								m_isInLANMenu;		///< true while we are in a LAN menu (lobby, game options, direct connect)
 	Bool								m_inLobby;											///< Are we in the lobby (not in a game)?

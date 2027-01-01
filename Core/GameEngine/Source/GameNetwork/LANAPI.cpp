@@ -567,12 +567,7 @@ void LANAPI::update()
 		if ( !AmIHost() && (m_currentGame->getLastHeard() + s_resendDelta*16 < now) )
 		{
 			// We haven't heard from the host in a while.  Bail.
-			// Actually, fake a host leaving message. :)
-			LANMessage msg;
-			fillInLANMessage( &msg );
-			msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
-			wcslcpy(msg.name, m_currentGame->getPlayerName(0).str(), ARRAY_SIZE(msg.name));
-			handleRequestGameLeave(&msg, m_currentGame->getIP(0));
+			leaveGameOfLostHost();
 			UnicodeString text;
 			text = TheGameText->fetch("LAN:HostNotResponding");
 			OnChat(UnicodeString::TheEmptyString, m_localIP, text, LANCHAT_SYSTEM);
@@ -584,14 +579,7 @@ void LANAPI::update()
 			{
 				if (m_currentGame->getIP(p) && m_currentGame->getPlayerLastHeard(p) + s_resendDelta*8 < now)
 				{
-					LANMessage msg;
-					fillInLANMessage( &msg );
-					UnicodeString theStr;
-					theStr.format(TheGameText->fetch("LAN:PlayerDropped"), m_currentGame->getPlayerName(p).str());
-					msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
-					wcslcpy(msg.name, m_currentGame->getPlayerName(p).str(), ARRAY_SIZE(msg.name));
-					handleRequestGameLeave(&msg, m_currentGame->getIP(p));
-					OnChat(UnicodeString::TheEmptyString, m_localIP, theStr, LANCHAT_SYSTEM);
+					dropLostPlayer(p);
 				}
 			}
 		}
@@ -755,11 +743,43 @@ void LANAPI::RequestGameLeave()
 		m_currentGame = nullptr;
 		m_inLobby = true;
 	}
-	else
+	else if (m_pendingAction != ACT_LEAVE)
 	{
+		// TheSuperHackers @bugfix DarBaala 31/12/2026 The host answers with a list of players without this one, and that ends the page.
+		// A host that is gone does not answer: Back did nothing for 5 seconds, and every further press began the 5 seconds again.
+		const UnsignedInt LEAVE_TIMEOUT = 1500;
 		m_pendingAction = ACT_LEAVE;
-		m_expiration = timeGetTime() + m_actionTimeout;
+		m_expiration = timeGetTime() + LEAVE_TIMEOUT;
 	}
+}
+
+void LANAPI::dropLostPlayer(Int player)
+{
+	if (m_inLobby || !m_currentGame || m_currentGame->isGameInProgress() || !AmIHost() || player < 1 || player >= MAX_SLOTS
+			|| !m_currentGame->getSlot(player)->isHuman())
+		return;
+
+	LANMessage msg;
+	fillInLANMessage( &msg );
+	UnicodeString theStr;
+	theStr.format(TheGameText->fetch("LAN:PlayerDropped"), m_currentGame->getPlayerName(player).str());
+	msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
+	wcslcpy(msg.name, m_currentGame->getPlayerName(player).str(), ARRAY_SIZE(msg.name));
+	handleRequestGameLeave(&msg, m_currentGame->getIP(player));
+	OnChat(UnicodeString::TheEmptyString, m_localIP, theStr, LANCHAT_SYSTEM);
+}
+
+void LANAPI::leaveGameOfLostHost()
+{
+	if (m_inLobby || !m_currentGame || m_currentGame->isGameInProgress() || AmIHost())
+		return;
+
+	// Actually, fake a host leaving message. :)
+	LANMessage msg;
+	fillInLANMessage( &msg );
+	msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
+	wcslcpy(msg.name, m_currentGame->getPlayerName(0).str(), ARRAY_SIZE(msg.name));
+	handleRequestGameLeave(&msg, m_currentGame->getIP(0));
 }
 
 void LANAPI::RequestGameAnnounce()
@@ -867,6 +887,11 @@ void LANAPI::RequestGameStart()
 	fillInLANMessage( &msg );
 	sendMessage(&msg);
 	m_transport->update(); // force a send
+#if RTS_NETWORK_SIMULATION
+	// TheSuperHackers @test -netSim holds the message back, and nobody serves this transport while a map is sent.
+	for (const UnsignedInt sendTime = timeGetTime(); timeGetTime() - sendTime < 300; Sleep(5))
+		m_transport->update();
+#endif
 
 	OnGameStart();
 }
