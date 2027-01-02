@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/ActionManager.h"
 #include "Common/GameMemory.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
@@ -613,6 +614,10 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 				if (!valid) {
 					return nullptr;
 				}
+#if !RETAIL_COMPATIBLE_CRC
+				// TheSuperHackers @bugfix The place is taken and nothing is free around it: not on top of the own building.
+				TheBuildAssistant->moveBesideOwnStructures( &pos, bldgPlan, angle, dozer, m_player );
+#endif
 			}
 
 	}
@@ -753,6 +758,17 @@ void AIPlayer::processBaseBuilding()
 							// make sure dozer is working on him.
 							ObjectID builder = bldg->getBuilderID();
 							Object* myDozer = TheGameLogic->findObjectByID(builder);
+							// TheSuperHackers @feature A human ally finishes it: leave it to this dozer. The dozer of another player gets no orders from us.
+							if (TheActionManager->isAllyFinishing( myDozer, bldg )) {
+								findDozer(bldg->getPosition());
+								continue;
+							}
+#if !RETAIL_COMPATIBLE_CRC
+							if (myDozer && myDozer->getControllingPlayer() != m_player) {
+								myDozer = nullptr;
+								bldg->setBuilder( nullptr );
+							}
+#endif
 							if (myDozer==nullptr) {
 								DEBUG_LOG(("AI's Dozer got killed.  Find another dozer."));
  								myDozer = findDozer(bldg->getPosition());

@@ -630,80 +630,33 @@ void GameInfo::setMap( AsciiString mapName )
 	}
 }
 
+void GameInfo::updateLocalMapAvailability()
+{
+	if (!TheMapCache || !m_inGame || getLocalSlotNum() < 0)
+		return;
+
+	const MapMetaData *mapData = TheMapCache->findMap(m_mapName);
+	// The rules beside the map count as well: they can differ between the two folders of maps of a Contra player, too.
+	const Bool isSameMap = mapData != nullptr && getMapRulesCRC(m_mapName, *mapData) == m_mapCRC;
+	getSlot(getLocalSlotNum())->setMapAvailability(isSameMap);
+}
+
 void GameInfo::setMapContentsMask( Int mask )
 {
 	m_mapMask = mask;
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setMapCRC( UnsignedInt mapCRC )
 {
 	m_mapCRC = mapCRC;
-	if (!TheMapCache)
-		return;
-
-	// check the map cache
-	if (m_inGame && getLocalSlotNum() >= 0)
-	{
-		//TheMapCache->updateCache();
-		AsciiString lowerMap = m_mapName;
-		lowerMap.toLower();
-		//DEBUG_LOG(("GameInfo::setMapCRC - looking for map file \"%s\" in the map cache", lowerMap.str()));
-		std::map<AsciiString, MapMetaData>::iterator it = TheMapCache->find(lowerMap);
-		if (it == TheMapCache->end())
-		{
-			/*
-			DEBUG_LOG(("GameInfo::setMapCRC - could not find map file."));
-			it = TheMapCache->begin();
-			while (it != TheMapCache->end())
-			{
-				DEBUG_LOG(("\t\"%s\"", it->first.str()));
-				++it;
-			}
-			*/
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else if (m_mapCRC != it->second.m_CRC)
-		{
-			DEBUG_LOG(("GameInfo::setMapCRC - map CRC's do not match (%X/%X).", m_mapCRC, it->second.m_CRC));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else
-		{
-			//DEBUG_LOG(("GameInfo::setMapCRC - map CRC's match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(true);
-		}
-	}
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setMapSize( UnsignedInt mapSize )
 {
 	m_mapSize = mapSize;
-	if (!TheMapCache)
-		return;
-
-	// check the map cache
-	if (m_inGame && getLocalSlotNum() >= 0)
-	{
-		//TheMapCache->updateCache();
-		AsciiString lowerMap = m_mapName;
-		lowerMap.toLower();
-		std::map<AsciiString, MapMetaData>::iterator it = TheMapCache->find(lowerMap);
-		if (it == TheMapCache->end())
-		{
-			DEBUG_LOG(("GameInfo::setMapSize - could not find map file."));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else if (m_mapCRC != it->second.m_CRC)
-		{
-			DEBUG_LOG(("GameInfo::setMapSize - map CRC's do not match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else
-		{
-			//DEBUG_LOG(("GameInfo::setMapSize - map CRC's match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(true);
-		}
-	}
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setSeed( Int seed )
@@ -1143,7 +1096,7 @@ static Int grabHexInt(const char *s)
 	Int b = strtol(tmp, nullptr, 16);
 	return b;
 }
-Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
+Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int *hasMapMask)
 {
 	// Parse game options
 	char *buf = strdup(options.str());
@@ -1653,6 +1606,16 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		// we start a game.
 		if (!game)
 			return true;
+
+		if (hasMapMask != nullptr)
+		{
+			*hasMapMask = 0;
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (newSlot[i].hasMap())
+					*hasMapMask |= 1 << i;
+			}
+		}
 
 		//DEBUG_LOG(("ParseAsciiStringToGameInfo - game options all good, setting info"));
 

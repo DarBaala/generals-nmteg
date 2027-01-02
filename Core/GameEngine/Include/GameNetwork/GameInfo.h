@@ -242,6 +242,7 @@ public:
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
 protected:
+	void updateLocalMapAvailability();							///< Compares the map of the room with the one of this player
 	Int m_preorderMask;
 	Int m_crcInterval;
 	Bool m_inGame;
@@ -286,7 +287,7 @@ Bool        GameInfo::oldFactionsOnly() const           { return m_oldFactionsOn
 void        GameInfo::setOldFactionsOnly( Bool oldFactionsOnly ) { m_oldFactionsOnly = oldFactionsOnly; }
 
 AsciiString GameInfoToAsciiString( const GameInfo *game );
-Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options );
+Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options, Int *hasMapMask = nullptr );	///< hasMapMask: the players who have the map, as the text says
 
 
 /**

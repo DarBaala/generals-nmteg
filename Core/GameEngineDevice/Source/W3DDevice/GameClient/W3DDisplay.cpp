@@ -1099,6 +1099,13 @@ void W3DDisplay::init()
 		// TheSuperHackers @feature The shader cache lives in the user data folder (-userDataDir included).
 		DX12Device_Set_User_Data_Directory(TheGlobalData->getPath_UserData().str());
 		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
+		CrashRecord::setDeviceTrailFunction(&DX12Device_Get_Crash_Trail);
+		unsigned int cleanMatches = 0;
+		if (CrashRecord::isDeviceTrailWanted(&cleanMatches))
+		{
+			DX12Device_Trail_On = true;
+			MatchLog::event("the graphics card was lost on this computer before: every drawing step is recorded for the crash report (%u clean matches since)", cleanMatches);
+		}
 		FrameShots::setRemoveDeviceFunction(&DX12Device::Test_Remove_Device);
 		CrashRecord::setDisplayRestoreFunction(&DX8Wrapper::Restore_Display_Mode_After_Crash);
 		if (const char *test = FrameShots::getStartTest())
@@ -3401,8 +3408,13 @@ Bool W3DDisplay::readPicture( const char *name, Int &width, Int &height, std::ve
 	const HGLOBAL data = resource != nullptr ? LoadResource(nullptr, resource) : nullptr;
 	if (data == nullptr)
 		return FALSE;
+	const unsigned char *const file = (const unsigned char *)LockResource(data);
+	const DWORD size = SizeofResource(nullptr, resource);
+	// stb_image fills the missing part of a cut JPEG with gray and reports no error
+	if (size < 4 || (file[0] == 0xFF && file[1] == 0xD8 && (file[size - 2] != 0xFF || file[size - 1] != 0xD9)))
+		return FALSE;
 	int channels = 0;
-	unsigned char *bytes = stbi_load_from_memory((const unsigned char *)LockResource(data), (int)SizeofResource(nullptr, resource), &width, &height, &channels, 4);
+	unsigned char *bytes = stbi_load_from_memory(file, (int)size, &width, &height, &channels, 4);
 	if (bytes == nullptr)
 		return FALSE;
 	pixels.resize(width * height);

@@ -33,6 +33,7 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameNetwork/LANGameInfo.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "Common/MatchLog.h"
 #include "Common/MultiplayerSettings.h"
 #include "WWLib/strtok_r.h"
 /*
@@ -91,6 +92,7 @@ LANGameInfo::LANGameInfo()
 	m_lastHeard = 0;
 	m_next = nullptr;
 	m_isDirectConnect = false;
+	m_slotsClosedForStart = 0;
 	//
 	for (Int i = 0; i< MAX_SLOTS; ++i)
 		setSlotPointer(i, &m_LANSlot[i]);
@@ -180,8 +182,36 @@ void LANGameInfo::setSeed( Int seed )
 	GameInfo::setSeed(seed);
 }
 
+void LANGameInfo::closeOpenSlotsForStart()
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_LANSlot[i].isOpen())
+		{
+			m_LANSlot[i].setState(SLOT_CLOSED);
+			m_slotsClosedForStart |= 1u << i;
+		}
+	}
+}
+
 void LANGameInfo::resetAccepted()
 {
+	// TheSuperHackers @bugfix DarBaala 02/01/2027 The start closes the open slots. When the countdown was cancelled (a player left or
+	// changed something) they stayed closed, and the next player was told that the game is full.
+	if (m_slotsClosedForStart != 0)
+	{
+		Int opened = 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if ((m_slotsClosedForStart & (1u << i)) != 0 && m_LANSlot[i].getState() == SLOT_CLOSED)
+			{
+				m_LANSlot[i].setState(SLOT_OPEN);
+				++opened;
+			}
+		}
+		m_slotsClosedForStart = 0;
+		MatchLog::event("lan: the start was cancelled, %d places are open again", opened);
+	}
 	if (TheLAN)
 	{
 		TheLAN->ResetGameStartTimer();
@@ -274,7 +304,8 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 		}
 	}
 
-	if (ParseAsciiStringToGameInfo(game, options))
+	Int hasMapMask = 0;
+	if (ParseAsciiStringToGameInfo(game, options, &hasMapMask))
 	{
 		Int newLocalSlotNum = (game->isInGame()) ? game->getLocalSlotNum() : -1;
 		Bool isInGame = newLocalSlotNum >= 0;
@@ -288,6 +319,12 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 				TheLAN->RequestHasMap();
 				lanUpdateSlotList();
 				updateGameOptions();
+			}
+			else if (game == TheLAN->GetMyGame() && ((hasMapMask >> newLocalSlotNum) & 1) != (game->getSlot(newLocalSlotNum)->hasMap() ? 1 : 0))
+			{
+				// TheSuperHackers @bugfix DarBaala 01/01/2027 This message goes out once and can get lost. The host then did not send the map: he
+				// loaded and waited for a player who waited for the map, for two minutes, and the match never began.
+				TheLAN->RequestHasMap(TRUE);
 			}
 		}
 		// clean up LAN users, etc.

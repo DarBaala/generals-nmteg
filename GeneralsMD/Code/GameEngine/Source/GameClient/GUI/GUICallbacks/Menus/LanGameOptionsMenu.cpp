@@ -406,14 +406,11 @@ void StartPressed()
 
 	if(isReady)
 	{
+		myGame->closeOpenSlotsForStart();
 		for( i = 0; i < MAX_SLOTS; i++ )
 		{
-			LANGameSlot *slot = myGame->getLANSlot(i);
-			if (slot && slot->isOpen())
-			{
-				slot->setState( SLOT_CLOSED );
+			if (myGame->getLANSlot(i)->getState() == SLOT_CLOSED)
 				GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], SLOT_CLOSED);
-			}
 		}
 		Int seconds = TheMultiplayerSettings->getStartCountdownTimerSeconds();
 		if (seconds)
@@ -862,8 +859,13 @@ void InitLanGameGadgets()
 	textEntryMapDisplay = TheWindowManager->winGetWindowFromId( parentLanGameOptions, textEntryMapDisplayID );
 	DEBUG_ASSERTCRASH(textEntryMapDisplay, ("Could not find the textEntryMapDisplay"));
   checkboxLimitSuperweapons = TheWindowManager->winGetWindowFromId( parentLanGameOptions, checkboxLimitSuperweaponsID );
+	// The screen of the original Generals has neither of the two, and it can win over the one of Zero Hour (see OptionsMenu.cpp).
+	if (checkboxLimitSuperweapons == nullptr && MenuStyle::isActive())
+		checkboxLimitSuperweapons = MenuStyle::createCheckBox( parentLanGameOptions, "LanGameOptionsMenu.wnd:CheckboxLimitSuperweapons" );
   DEBUG_ASSERTCRASH(checkboxLimitSuperweapons, ("Could not find the checkboxLimitSuperweapons"));
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
+	if (comboBoxStartingCash == nullptr && MenuStyle::isActive())
+		comboBoxStartingCash = MenuStyle::createComboBox( parentLanGameOptions, "LanGameOptionsMenu.wnd:ComboBoxStartingCash", 8 );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
 	createGameSpeedComboBox();
@@ -1084,7 +1086,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		if (it != TheMapCache->end())
 		{
 			TheLAN->GetMyGame()->getSlot(0)->setMapAvailability(true);
-			TheLAN->GetMyGame()->setMapCRC( it->second.m_CRC );
+			TheLAN->GetMyGame()->setMapCRC( getMapRulesCRC( lowerMap, it->second ) );
 			TheLAN->GetMyGame()->setMapSize( it->second.m_filesize );
 
 			TheLAN->GetMyGame()->adjustSlotsForMap(); // BGC- adjust the slots for the selected map.

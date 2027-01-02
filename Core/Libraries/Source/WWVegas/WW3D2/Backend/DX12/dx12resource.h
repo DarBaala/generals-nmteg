@@ -89,6 +89,9 @@ public:
 	unsigned Get_Min_LOD() const { return MinLOD; }
 	WW3DFormat Get_Format() const { return Format; }
 	bool Is_CPU_Only() const { return CPUOnly; }
+	// For the crash record: the file of the texture. The short name is always 20 bytes, zero terminated.
+	void Set_Name(const char * name);
+	const char * Get_Short_Name() const { return ShortName; }
 	// True when every level keeps its CPU copy after Unlock, so a later Lock still sees its texels.
 	bool Keeps_CPU_Copy() const { return KeepCPUCopy; }
 
@@ -151,6 +154,7 @@ protected:
 	unsigned DXGIFormat;
 	unsigned SRVComponentMapping;
 	bool NeedsInitialClear;
+	char ShortName[20];							// last: only for the crash record
 };
 
 // A vertex or index buffer.

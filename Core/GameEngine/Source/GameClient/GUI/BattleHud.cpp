@@ -23,6 +23,7 @@
 #include "Common/GameUtility.h"
 #include "Common/SpecialPower.h"
 #include "GameClient/BattlePanel.h"
+#include "GameClient/BattlePoints.h"
 #include "GameClient/BattleSigns.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
@@ -160,8 +161,10 @@ namespace
 			name.concat(count);
 		}
 		const Bool own = weapon.side == OWN;
-		page.text(name, x + 107.0f, y, right - timeWidth - 12.0f - (x + 107.0f), ROW_HEIGHT, TEXT_SIZE, own ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR,
-			own ? MenuStyle::WHITE : (Color)0xFFC3CFDA);
+		const Real nameWidth = right - timeWidth - 12.0f - (x + 107.0f);
+		const MenuStyle::Weight weight = own ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR;
+		const MenuStyle::FittedName fitted = page.fitName(name, nameWidth, ROW_HEIGHT, ROW_HEIGHT, TEXT_SIZE, 14.0f, 14.0f, weight);
+		page.drawName(fitted, x + 107.0f, y + (ROW_HEIGHT - fitted.height) * 0.5f, nameWidth, weight, own ? MenuStyle::WHITE : (Color)0xFFC3CFDA);
 	}
 }
 
@@ -199,7 +202,9 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right, Int top)
 	Int shown = (Int)s_weapons.size();
 	if (shown > 0)
 	{
-		const Real room = (Real)bottom / (Real)TheDisplay->getHeight() * page.height() - listY;
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 The list ends above the window of the points, its lines shone through that window.
+		const Int free = BattlePoints::getFreeBottom(page.pixelX(x), page.pixelX(x + BLOCK_WIDTH), bottom);
+		const Real room = (Real)free / (Real)TheDisplay->getHeight() * page.height() - listY - (free < bottom ? GAP : 0.0f);
 		std::stable_sort(s_weapons.begin(), s_weapons.end(), isEarlier);
 		if ((Real)shown * ROW_HEIGHT > room)
 			joinSame();
