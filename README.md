@@ -58,6 +58,7 @@
 - Maksym Maksymov
 - Sam McQueen
 - Шахмар
+- Хоттаб
 - Ша Миль
 - BLAZER PLAY
 
